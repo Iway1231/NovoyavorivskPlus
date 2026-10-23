@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -90,6 +91,8 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
+private const val DEFAULT_DARK_THEME = true
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -103,12 +106,21 @@ class MainActivity : ComponentActivity() {
         }
         requestBatteryOptimizationExemption()
         setContent {
-            var darkTheme by remember { mutableStateOf(preferences.getBoolean("dark_theme", false)) }
+            val systemDarkTheme = isSystemInDarkTheme()
+            val hasThemeChoice = preferences.getBoolean("dark_theme_user_set", false)
+            val initialDarkTheme = if (hasThemeChoice) {
+                preferences.getBoolean("dark_theme", true)
+            } else {
+                // The app design defaults to dark; the system check keeps a
+                // fresh install consistent when the phone is already dark.
+                if (systemDarkTheme) true else DEFAULT_DARK_THEME
+            }
+            var darkTheme by remember { mutableStateOf(initialDarkTheme) }
             НовояворівськTheme(darkTheme = darkTheme) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     HomeScreen(darkTheme = darkTheme, onToggleTheme = {
                         darkTheme = !darkTheme
-                        preferences.edit().putBoolean("dark_theme", darkTheme).apply()
+                        preferences.edit().putBoolean("dark_theme", darkTheme).putBoolean("dark_theme_user_set", true).apply()
                     })
                 }
             }
@@ -153,9 +165,7 @@ private fun scheduleSummary(section: JsonObject?, now: LocalDateTime = LocalDate
     if (section == null) return ""
     val date = section.get("date")?.takeUnless { it.isJsonNull }?.asString?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         ?: return "Графік ще не опубліковано"
-    val rawIntervals = section.get("intervals")?.takeIf { it.isJsonArray }?.asJsonArray
-        ?: return "Немає актуального графіка"
-    val intervals = rawIntervals.mapNotNull { element ->
+    val intervals = section.get("intervals")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { element ->
         if (!element.isJsonObject) return@mapNotNull null
         val item = element.asJsonObject
         val start = intervalMinute(item.get("from_time")?.takeUnless { it.isJsonNull }?.asString) ?: return@mapNotNull null
@@ -163,41 +173,20 @@ private fun scheduleSummary(section: JsonObject?, now: LocalDateTime = LocalDate
         val status = item.get("status")?.takeUnless { it.isJsonNull }?.asString
         if (status == "ON" || end <= start) null else start to end
     }?.sortedBy { it.first }.orEmpty()
-    if (date == now.toLocalDate() && intervals.isEmpty()) return "За графіком відключень не заплановано до кінця доби"
+    if (intervals.isEmpty()) return "За графіком відключень не заплановано до кінця доби"
     if (date.isAfter(now.toLocalDate())) {
-        if (intervals.isEmpty()) return "Графік на цей день ще не опубліковано"
         val next = intervals.first()
         val nextDateTime = date.atStartOfDay().plusMinutes(next.first.toLong())
         val minutesUntil = Duration.between(now, nextDateTime).toMinutes().toInt()
         return "До відключення: ${formatCountdown(minutesUntil)}"
     }
-    if (date.isBefore(now.toLocalDate())) return "Немає актуального графіка"
+    if (date.isBefore(now.toLocalDate())) return "Графік за цю дату вже минув"
     val minuteNow = now.hour * 60 + now.minute
     val current = intervals.firstOrNull { minuteNow in it.first until it.second }
     val next = current ?: intervals.firstOrNull { it.first > minuteNow }
     if (current != null) return "До ввімкнення: ${formatCountdown(current.second - minuteNow)}"
     if (next != null) return "До відключення: ${formatCountdown(next.first - minuteNow)}"
-    return "Відключень до кінця доби немає"
-}
-
-private fun hasCurrentDayScheduleWithoutOutages(
-    section: JsonObject,
-    status: JsonObject?,
-    selectedGroup: String,
-    today: LocalDate = LocalDate.now()
-): Boolean {
-    val date = section.get("date")?.takeUnless { it.isJsonNull }?.asString
-        ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        ?: return false
-    if (date != today) return false
-    if (section.get("source_available")?.takeUnless { it.isJsonNull }?.asBoolean == false) return false
-    val groupData = status?.get("groups")?.takeIf { it.isJsonObject }?.asJsonObject
-        ?.get(selectedGroup.removePrefix("loe:"))?.takeIf { it.isJsonObject }?.asJsonObject
-    val hasGroupScheduleSource = status?.get("type")?.takeUnless { it.isJsonNull }?.asString == "GROUP_SCHEDULE" &&
-        groupData?.has("outages") == true
-    val hasScheduleSource = section.has("intervals") || section.has("outages") || hasGroupScheduleSource
-    if (!hasScheduleSource) return false
-    return plannedIntervalsForDisplay(section, status, selectedGroup).isEmpty()
+    return "За графіком відключень не заплановано до кінця доби"
 }
 
 private fun formatCountdown(minutes: Int): String {
@@ -209,6 +198,75 @@ private fun formatCountdown(minutes: Int): String {
         hours > 0 -> "$hours год"
         else -> "$mins хв"
     }
+}
+
+internal fun waterSectionFromStatus(status: JsonObject?, selectedAddress: String = ""): JsonObject? {
+    if (status == null) return null
+    val locationValues = status.get("locations")?.takeIf { it.isJsonArray }?.asJsonArray
+        ?.mapNotNull { it.takeUnless { value -> value.isJsonNull }?.asString }
+        .orEmpty()
+    if (locationValues.isNotEmpty() && (selectedAddress.isBlank() || locationValues.none { location ->
+            normalizeAddress(selectedAddress).contains(normalizeAddress(location))
+        })) return null
+    val date = status.get("date")?.takeUnless { it.isJsonNull }?.asString
+    val from = status.get("from_time")?.takeUnless { it.isJsonNull }?.asString
+    val to = status.get("to_time")?.takeUnless { it.isJsonNull }?.asString
+    val message = status.get("message")?.takeUnless { it.isJsonNull }?.asString
+        ?: "Тимчасове припинення водопостачання"
+    val locations = locationValues.joinToString(", ")
+    val type = status.get("type")?.takeUnless { it.isJsonNull }?.asString.orEmpty()
+    val explicitHasOutage = status.get("has_outage")?.takeUnless { it.isJsonNull }?.asBoolean
+    val start = from?.let(::intervalMinute)
+    val end = to?.let(::intervalMinute)
+    val now = LocalDateTime.now(ZoneId.of("Europe/Kyiv"))
+    val isToday = date?.let { runCatching { LocalDate.parse(it) == now.toLocalDate() }.getOrNull() } == true
+    val active = isToday && type.equals("WATER_OUTAGE", ignoreCase = true) &&
+        explicitHasOutage != false &&
+        start != null && end != null && now.hour * 60 + now.minute in start until end
+    val resolvedStatus = when {
+        explicitHasOutage == false -> "ON"
+        active -> "OFF"
+        else -> "UNKNOWN"
+    }
+    return JsonObject().apply {
+        addProperty("id", "water")
+        addProperty("label", "Водопостачання")
+        addProperty("status", resolvedStatus)
+        addProperty("title", message)
+        addProperty("subtitle", buildString {
+            if (locations.isNotBlank()) append(locations)
+            if (from != null && to != null) {
+                if (isNotEmpty()) append(" • ")
+                append("Час: $from–$to")
+            }
+            if (isEmpty()) append("Поточний стан не підтверджено")
+        })
+        if (date == null) add("date", com.google.gson.JsonNull.INSTANCE) else addProperty("date", date)
+        add("intervals", JsonArray().apply {
+            if (start != null && end != null && end > start) {
+                add(JsonObject().apply {
+                    addProperty("from_time", from)
+                    addProperty("to_time", to)
+                    addProperty("status", "OFF")
+                })
+            }
+        })
+        status.get("source")?.let { add("source", it.deepCopy()) }
+        status.get("channel")?.let { add("channel", it.deepCopy()) }
+        status.get("confidence")?.let { add("confidence", it.deepCopy()) }
+        status.get("locations")?.let { add("locations", it.deepCopy()) }
+        status.get("has_outage")?.let { add("has_outage", it.deepCopy()) }
+    }
+}
+
+internal fun mergeWaterSection(home: JsonObject, waterStatus: JsonObject?, selectedAddress: String = ""): JsonObject {
+    val water = waterSectionFromStatus(waterStatus, selectedAddress)
+    val sections = home.getAsJsonArray("sections") ?: JsonArray().also { home.add("sections", it) }
+    val index = sections.indexOfFirst { it.isJsonObject && it.asJsonObject.get("id")?.asString == "water" }
+    if (water == null) {
+        if (index >= 0) sections.remove(index)
+    } else if (index >= 0) sections[index] = water else sections.add(water)
+    return home
 }
 private const val CACHE_REFRESH_MS = 10 * 60 * 1000L
 private const val LINKEDIN_URL = "https://www.linkedin.com/in/ivan-demian-tuchapets-633083158/?isSelfProfile=true"
@@ -225,6 +283,7 @@ private fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit) {
     var groups by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
     var home by remember { mutableStateOf<JsonObject?>(null) }
     var powerStatus by remember { mutableStateOf<JsonObject?>(null) }
+    var waterStatus by remember { mutableStateOf<JsonObject?>(null) }
     var loadingGroups by remember { mutableStateOf(true) }
     var loadingHome by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -256,6 +315,10 @@ private fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit) {
             home = cachedHome
         }
         cachedJson(preferences, "cache_power")?.let { powerStatus = it }
+        cachedJson(preferences, "cache_water")?.let { cachedWater ->
+            waterStatus = cachedWater
+            home?.let { mergeWaterSection(it, cachedWater, selectedAddress) }
+        }
         loadingHome = home == null
         error = null
         val cachedHomeTime = preferences.getLong("cache_home_time_$cacheId", 0L)
@@ -267,6 +330,17 @@ private fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit) {
             loadingHome = false
         } else if (allowNetwork) try {
             val freshHome = ApiClient.api.getMobileHome(operator = if (isLoe) "loe" else "naftogaz", group = apiGroup)
+            val cachedWaterTime = preferences.getLong("cache_water_time", 0L)
+            val waterCacheIsFresh = !forceRefresh && cachedWaterTime > 0L &&
+                System.currentTimeMillis() - cachedWaterTime < CACHE_REFRESH_MS
+            if (!waterCacheIsFresh) {
+                runCatching { ApiClient.api.getWaterStatus() }.onSuccess { freshWater ->
+                    waterStatus = freshWater
+                    preferences.edit().putString("cache_water", freshWater.toString())
+                        .putLong("cache_water_time", System.currentTimeMillis()).apply()
+                }
+            }
+            mergeWaterSection(freshHome, waterStatus, selectedAddress)
             val updatedAt = System.currentTimeMillis()
             freshHome.getAsJsonArray("sections")?.firstOrNull {
                 it.isJsonObject && it.asJsonObject.get("id")?.asString == "electricity"
@@ -1098,7 +1172,19 @@ private fun AddressSelectionDialog(
                         if (filteredPlaces.isEmpty()) Text("Населений пункт не знайдено", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         else LazyColumn(modifier = Modifier.height(340.dp)) {
                             items(filteredPlaces) { place ->
-                                Button(onClick = { selectedPlace = place; step = 1; streetQuery = "" }, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) { Text(place) }
+                                Button(onClick = {
+                                    val placeChoices = choices.filter { it.label.substringBefore(", ").trim() == place }
+                                    val placeOnlyGroups = placeChoices.filter { choice ->
+                                        choice.buildings.isEmpty() && choice.label.trim() == place.trim()
+                                    }
+                                    if (placeOnlyGroups.isNotEmpty() && placeOnlyGroups.size == placeChoices.size) {
+                                        onAddressSelected(placeOnlyGroups.first().groupId, place)
+                                    } else {
+                                        selectedPlace = place
+                                        step = 1
+                                        streetQuery = ""
+                                    }
+                                }, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) { Text(place) }
                             }
                         }
                     }
@@ -1155,68 +1241,79 @@ private fun addressSpecificElectricity(
     val result = groupSection.deepCopy()
     if (status == null) {
         result.addProperty("status", "UNKNOWN")
-        result.add("has_outage", com.google.gson.JsonNull.INSTANCE)
         result.addProperty("title", "Не вдалося перевірити відключення")
         result.addProperty("subtitle", "Адресні дані тимчасово недоступні")
-        result.add("date", com.google.gson.JsonNull.INSTANCE)
         result.add("intervals", com.google.gson.JsonArray())
         result.add("outages", com.google.gson.JsonArray())
         result.add("details", com.google.gson.JsonArray())
         return result
     }
 
-    val matched = findAddressOutages(status, selectedAddress, selectedGroup)
+    val matched = findAddressOutages(status, selectedAddress, selectedGroup).ifEmpty {
+        loeScheduleIntervals(groupSection, status, selectedGroup)
+    }
     val date = status.get("date")?.takeUnless { it.isJsonNull }?.asString
-    val state = evaluateElectricityState()
+    val apiActualStatus = listOf("actual_status", "current_status", "power_status", "status")
+        .asSequence()
+        .mapNotNull { key -> status.get(key)?.takeUnless { it.isJsonNull }?.asString }
+        .firstOrNull { it.equals("ON", ignoreCase = true) || it.equals("OFF", ignoreCase = true) }
+    val state = evaluateElectricityState(apiActualStatus)
 
-    // Keep planned intervals separate from the factual state. GROUP_SCHEDULE
-    // responses expose compact ranges in `outages`, while mobile/home may use
-    // the same field even when `intervals` is empty.
-    val plannedIntervals = if (matched.isNotEmpty()) matched else plannedIntervalsForDisplay(groupSection, status, selectedGroup)
-    val intervals = JsonArray().apply { plannedIntervals.forEach { add(it.deepCopy()) } }
-    if (plannedIntervals.isEmpty()) {
-        result.addProperty("status", state.name)
-        result.add("has_outage", com.google.gson.JsonNull.INSTANCE)
-        val noPlannedOutagesToday = hasCurrentDayScheduleWithoutOutages(groupSection, status, selectedGroup)
-        result.addProperty("title", if (noPlannedOutagesToday) "За графіком відключень не заплановано до кінця доби" else "Поточний стан не підтверджено")
-        result.addProperty("subtitle", if (noPlannedOutagesToday) "Це повідомлення стосується лише планового графіка" else "API не повернув фактичний стан електропостачання")
-        result.add("date", groupSection.get("date")?.deepCopy() ?: com.google.gson.JsonNull.INSTANCE)
-        result.add("intervals", groupSection.get("intervals")?.deepCopy() ?: intervals)
+    // Keep all matched intervals for the schedule. Only the current interval
+    // may determine the card's current status.
+    val intervals = JsonArray().apply { matched.forEach { add(it.deepCopy()) } }
+    if (matched.isEmpty()) {
+        when (state) {
+            ElectricityState.ON -> {
+                result.addProperty("status", "ON")
+                result.addProperty("has_outage", false)
+                result.addProperty("title", "Світло має бути")
+                result.addProperty("subtitle", "Фактичний стан підтверджено API")
+            }
+            ElectricityState.OFF -> {
+                result.addProperty("status", "OFF")
+                result.addProperty("has_outage", true)
+                result.addProperty("title", "Є відключення")
+                result.addProperty("subtitle", "Фактичний стан підтверджено API")
+            }
+            ElectricityState.UNKNOWN -> {
+                result.addProperty("status", "UNKNOWN")
+                result.add("has_outage", com.google.gson.JsonNull.INSTANCE)
+                result.addProperty("title", "Поточний стан не підтверджено")
+                result.addProperty("subtitle", "API не повернув фактичний стан електропостачання")
+            }
+        }
+        if (date.isNullOrBlank()) result.add("date", com.google.gson.JsonNull.INSTANCE) else result.addProperty("date", date)
+        result.add("intervals", intervals)
         result.add("outages", com.google.gson.JsonArray())
         result.add("details", com.google.gson.JsonArray())
-    } else {
-        result.addProperty("status", state.name)
-        result.add("has_outage", com.google.gson.JsonNull.INSTANCE)
-        result.addProperty("title", "Поточний стан не підтверджено")
-        result.addProperty("subtitle", "Плановий інтервал не є підтвердженням фактичного стану")
+    } else when (state) {
+        ElectricityState.OFF -> {
+            result.addProperty("status", "OFF")
+            result.addProperty("has_outage", true)
+            result.addProperty("title", status.get("message")?.takeUnless { it.isJsonNull }?.asString ?: "Є планове відключення")
+            result.addProperty("subtitle", "Для вибраної адреси зараз триває відключення")
+        }
+        ElectricityState.ON -> {
+            result.addProperty("status", "ON")
+            result.addProperty("has_outage", false)
+            result.addProperty("title", "Світло має бути")
+            result.addProperty("subtitle", "Планове відключення зараз не триває")
+        }
+        ElectricityState.UNKNOWN -> {
+            result.addProperty("status", "UNKNOWN")
+            result.add("has_outage", com.google.gson.JsonNull.INSTANCE)
+            result.addProperty("title", "Поточний стан не підтверджено")
+            result.addProperty("subtitle", "Плановий інтервал не є підтвердженням фактичного стану")
+        }
     }
-    if (plannedIntervals.isNotEmpty()) {
+    if (matched.isNotEmpty()) {
         if (date.isNullOrBlank()) result.add("date", com.google.gson.JsonNull.INSTANCE) else result.addProperty("date", date)
         result.add("intervals", intervals)
         result.add("outages", com.google.gson.JsonArray())
         result.add("details", com.google.gson.JsonArray())
     }
     return result
-}
-
-private fun plannedIntervalsForDisplay(
-    section: JsonObject,
-    status: JsonObject?,
-    selectedGroup: String
-): List<JsonObject> {
-    val structured = section.get("intervals")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { element ->
-        if (!element.isJsonObject) return@mapNotNull null
-        val item = element.asJsonObject
-        val start = intervalMinute(item.get("from_time")?.takeUnless { it.isJsonNull }?.asString)
-        val end = intervalMinute(item.get("to_time")?.takeUnless { it.isJsonNull }?.asString)
-        if (start == null || end == null || end <= start) null else item
-    }.orEmpty()
-    if (structured.isNotEmpty()) return structured
-
-    val sectionOutages = plannedIntervalsFromOutages(outageStrings(section.get("outages")))
-    if (sectionOutages.isNotEmpty()) return sectionOutages
-
-    return plannedIntervalsFromOutages(groupScheduleOutages(status, selectedGroup))
 }
 
 private fun findAddressOutages(status: JsonObject?, selectedAddress: String, selectedGroup: String): List<JsonObject> {
@@ -1259,6 +1356,27 @@ private fun findAddressOutages(status: JsonObject?, selectedAddress: String, sel
         val groupMatch = interval.get("address_scope")?.takeUnless { it.isJsonNull }?.asString == "GROUPS" &&
             groups?.any { it.isJsonPrimitive && it.asString == selectedGroup } == true
         if (addressMatch || entityMatch || groupMatch) interval else null
+    }
+}
+
+/** Converts the current LOE schedule shapes into the interval shape used by WeeklySchedule. */
+private fun loeScheduleIntervals(section: JsonObject, status: JsonObject?, selectedGroup: String): List<JsonObject> {
+    if (!selectedGroup.startsWith("loe:")) return emptyList()
+    val raw = section.get("outages")?.takeIf { it.isJsonArray }?.asJsonArray?.toList()
+        ?: status?.get("groups")?.takeIf { it.isJsonObject }
+            ?.asJsonObject?.get(selectedGroup.removePrefix("loe:"))
+            ?.takeIf { it.isJsonObject }?.asJsonObject
+            ?.get("outages")?.takeIf { it.isJsonArray }?.asJsonArray?.toList()
+        ?: emptyList()
+    return raw.mapNotNull { value ->
+        val text = value.takeUnless { it.isJsonNull }?.asString ?: return@mapNotNull null
+        val match = Regex("^\\s*(\\d{1,2}:\\d{2})\\s*-\\s*(\\d{1,2}:\\d{2})\\s*$").matchEntire(text)
+            ?: return@mapNotNull null
+        JsonObject().apply {
+            addProperty("from_time", match.groupValues[1])
+            addProperty("to_time", match.groupValues[2])
+            addProperty("status", "OFF")
+        }
     }
 }
 
@@ -1376,13 +1494,10 @@ private fun WeeklySchedule(section: JsonObject, updatedAt: Long? = null) {
     }
 
 
-    if (scheduleDate == null || scheduleDate.isBefore(LocalDate.now())) {
-        Text("Немає актуального графіка", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        return
-    }
-    if (selectedDate != scheduleDate) {
+    if (scheduleDate == null || selectedDate != scheduleDate) {
         Text(
-            "Графік на цей день ще не опубліковано",
+            if (scheduleDate == null) "Для цієї адреси відключень не знайдено"
+            else "Графік на цей день ще не опубліковано",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -1401,12 +1516,7 @@ private fun WeeklySchedule(section: JsonObject, updatedAt: Long? = null) {
     }.orEmpty().sortedBy { it.startMinutes }
 
     if (outages.isEmpty()) {
-        Text(
-            if (selectedDate == LocalDate.now()) "За графіком відключень не заплановано до кінця доби"
-            else "На цей день відключень не заплановано",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Text("На цей день відключень не заплановано", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
 

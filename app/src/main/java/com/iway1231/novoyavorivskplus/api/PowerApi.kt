@@ -13,6 +13,9 @@ interface PowerApi {
     @GET("api/v1/status")
     suspend fun getPowerStatus(): JsonObject
 
+    @GET("api/v1/water/status")
+    suspend fun getWaterStatus(): JsonObject
+
     @GET("api/v1/app/bootstrap")
     suspend fun getBootstrap(): JsonObject
 

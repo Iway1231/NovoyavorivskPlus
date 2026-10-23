@@ -73,6 +73,11 @@ class BackgroundRefreshReceiver : BroadcastReceiver() {
                 val key = "cache_home_$cacheId"
                 val old = runCatching { preferences.getString(key, null)?.let { JsonParser.parseString(it).asJsonObject } }.getOrNull()
                 val fresh = runCatching { ApiClient.api.getMobileHome(if (isLoe) "loe" else "naftogaz", apiGroup) }.getOrNull() ?: return@forEach
+                val water = runCatching { ApiClient.api.getWaterStatus() }.getOrNull()
+                val address = savedEntries.firstOrNull { it.first == group }?.second.orEmpty()
+                mergeWaterSection(fresh, water, address)
+                if (water != null) preferences.edit().putString("cache_water", water.toString())
+                    .putLong("cache_water_time", System.currentTimeMillis()).apply()
                 val now = System.currentTimeMillis()
                 val oldSchedule = electricityFingerprint(old)
                 val newSchedule = electricityFingerprint(fresh)
@@ -81,7 +86,6 @@ class BackgroundRefreshReceiver : BroadcastReceiver() {
                 val electricity = fresh.getAsJsonArray("sections")?.firstOrNull {
                     it.isJsonObject && it.asJsonObject.get("id")?.asString == "electricity"
                 }?.asJsonObject
-                val address = savedEntries.firstOrNull { it.first == group }?.second.orEmpty()
                 if (electricity != null) OutageNotificationScheduler.schedule(context, electricity, address)
                 // An electricity section can exist before the operator publishes
                 // its schedule. Notify only after the API supplies a date and at
@@ -106,7 +110,8 @@ class BackgroundRefreshReceiver : BroadcastReceiver() {
         private fun hasPublishedSchedule(section: JsonObject?): Boolean {
             val date = section?.get("date")?.takeUnless { it.isJsonNull }?.asString.orEmpty()
             val intervals = section?.get("intervals")?.takeIf { it.isJsonArray }?.asJsonArray
-            return date.isNotBlank() && intervals != null && intervals.size() > 0
+            val outages = section?.get("outages")?.takeIf { it.isJsonArray }?.asJsonArray
+            return date.isNotBlank() && ((intervals?.size() ?: 0) > 0 || (outages?.size() ?: 0) > 0)
         }
 
         private fun notifySchedule(context: Context, operator: String, scheduleWasChanged: Boolean) {
