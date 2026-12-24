@@ -8,6 +8,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.BroadcastReceiver
+import android.content.SharedPreferences
 import android.os.Build
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
@@ -63,6 +64,7 @@ class BackgroundRefreshReceiver : BroadcastReceiver() {
                 preferences.edit().putString("cache_groups", freshGroups.joinToString(prefix = "[", postfix = "]") { it.toString() })
                     .putLong("cache_groups_time", System.currentTimeMillis()).apply()
             }
+            val oldPower = cachedObject(preferences, "cache_power")
             val power = runCatching { ApiClient.api.getPowerStatus() }.getOrNull()
             if (power != null) preferences.edit().putString("cache_power", power.toString())
                 .putLong("cache_power_time", System.currentTimeMillis()).apply()
@@ -71,7 +73,7 @@ class BackgroundRefreshReceiver : BroadcastReceiver() {
                 val apiGroup = group.removePrefix("loe:")
                 val cacheId = (if (isLoe) "loe_" else "naftogaz_") + apiGroup.replace(".", "_")
                 val key = "cache_home_$cacheId"
-                val old = runCatching { preferences.getString(key, null)?.let { JsonParser.parseString(it).asJsonObject } }.getOrNull()
+                val old = cachedObject(preferences, key)
                 val fresh = runCatching { ApiClient.api.getMobileHome(if (isLoe) "loe" else "naftogaz", apiGroup) }.getOrNull() ?: return@forEach
                 val water = runCatching { ApiClient.api.getWaterStatus() }.getOrNull()
                 val address = savedEntries.firstOrNull { it.first == group }?.second.orEmpty()
@@ -79,40 +81,35 @@ class BackgroundRefreshReceiver : BroadcastReceiver() {
                 if (water != null) preferences.edit().putString("cache_water", water.toString())
                     .putLong("cache_water_time", System.currentTimeMillis()).apply()
                 val now = System.currentTimeMillis()
-                val oldSchedule = electricityFingerprint(old)
-                val newSchedule = electricityFingerprint(fresh)
                 preferences.edit().remove("cache_home_old_$cacheId").putString(key, fresh.toString())
                     .putLong("cache_home_time_$cacheId", now).apply()
-                val electricity = fresh.getAsJsonArray("sections")?.firstOrNull {
-                    it.isJsonObject && it.asJsonObject.get("id")?.asString == "electricity"
-                }?.asJsonObject
+                // Use the same section as the address card: the raw one has no
+                // group hours, so it would cancel the planned reminders.
+                val electricity = electricitySection(fresh)?.let {
+                    addressSpecificElectricity(it, power ?: oldPower, address, group)
+                }
                 if (electricity != null) OutageNotificationScheduler.schedule(context, electricity, address)
-                // An electricity section can exist before the operator publishes
-                // its schedule. Notify only after the API supplies a date and at
-                // least one interval, and only when that published data changes.
-                if (hasPublishedSchedule(electricity) && newSchedule != oldSchedule) {
+                val previous = if (oldPower == null) null else electricitySection(old)?.let {
+                    addressSpecificElectricity(it, oldPower, address, group)
+                }
+                val change = scheduleChange(previous, electricity)
+                if (change != ScheduleChange.NONE) {
                     notifySchedule(
                         context,
                         if (isLoe) "loe" else "naftogaz",
-                        scheduleWasChanged = oldSchedule.isNotBlank()
+                        scheduleWasChanged = change == ScheduleChange.CHANGED
                     )
                 }
             }
         }
 
-        private fun electricityFingerprint(home: JsonObject?): String {
-            val section = home?.getAsJsonArray("sections")?.firstOrNull {
-                it.isJsonObject && it.asJsonObject.get("id")?.asString == "electricity"
-            }?.asJsonObject ?: return ""
-            return section.toString()
-        }
+        private fun cachedObject(preferences: SharedPreferences, key: String): JsonObject? =
+            runCatching { preferences.getString(key, null)?.let { JsonParser.parseString(it).asJsonObject } }.getOrNull()
 
-        private fun hasPublishedSchedule(section: JsonObject?): Boolean {
-            val date = section?.get("date")?.takeUnless { it.isJsonNull }?.asString.orEmpty()
-            val intervals = section?.get("intervals")?.takeIf { it.isJsonArray }?.asJsonArray
-            val outages = section?.get("outages")?.takeIf { it.isJsonArray }?.asJsonArray
-            return date.isNotBlank() && ((intervals?.size() ?: 0) > 0 || (outages?.size() ?: 0) > 0)
-        }
+        private fun electricitySection(home: JsonObject?): JsonObject? =
+            home?.getAsJsonArray("sections")?.firstOrNull {
+                it.isJsonObject && it.asJsonObject.get("id")?.asString == "electricity"
+            }?.asJsonObject
 
         private fun notifySchedule(context: Context, operator: String, scheduleWasChanged: Boolean) {
             val channelId = "schedule_$operator"
