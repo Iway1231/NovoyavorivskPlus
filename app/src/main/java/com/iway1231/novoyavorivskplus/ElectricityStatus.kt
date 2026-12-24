@@ -10,6 +10,7 @@ import java.time.ZoneId
 
 private const val LOE_PREFIX = "loe:"
 private val KYIV: ZoneId = ZoneId.of("Europe/Kyiv")
+internal const val INCOMPLETE_SCHEDULE_NOTE = "Графік прочитано не повністю, можливі ще відключення"
 private val HOURS = Regex("^\\s*(\\d{1,2}:\\d{2})\\s*-\\s*(\\d{1,2}:\\d{2})\\s*$")
 
 /** OFF and ON say what the schedule promises for this minute, not a measured state. */
@@ -92,7 +93,9 @@ internal fun addressSpecificElectricity(
         evaluateScheduledState(status, intervals, selectedGroup, now)
     }
 
+    val incomplete = isIncomplete(status, selectedGroup)
     result.addProperty("status", state.name)
+    result.addProperty("incomplete", incomplete)
     when (state) {
         ElectricityState.OFF -> {
             result.addProperty("has_outage", true)
@@ -113,7 +116,11 @@ internal fun addressSpecificElectricity(
         ElectricityState.UNKNOWN -> {
             result.add("has_outage", JsonNull.INSTANCE)
             result.addProperty("title", "Поточний стан не підтверджено")
-            result.addProperty("subtitle", "Немає актуального графіка для цієї адреси")
+            result.addProperty(
+                "subtitle",
+                if (incomplete && status.scheduleDate() == now.toLocalDate()) INCOMPLETE_SCHEDULE_NOTE
+                else "Немає актуального графіка для цієї адреси"
+            )
         }
     }
     result.add("date", status.text("date")?.takeIf { it.isNotBlank() }?.let { status.get("date").deepCopy() } ?: JsonNull.INSTANCE)
@@ -138,7 +145,8 @@ private fun evaluateScheduledState(
         "DAILY_STATUS", "PLANNED_OUTAGE" -> true
         // The API marks a group it could not read from the schedule as UNKNOWN.
         "GROUP_SCHEDULE" -> groupSchedule(status, selectedGroup)
-            ?.let { !it.text("status").equals("UNKNOWN", ignoreCase = true) } ?: false
+            ?.let { !it.text("status").equals("UNKNOWN", ignoreCase = true) && !isIncomplete(status, selectedGroup) }
+            ?: false
         else -> false
     }
     return if (coversGroup) ElectricityState.ON else ElectricityState.UNKNOWN
@@ -147,6 +155,10 @@ private fun evaluateScheduledState(
 private fun groupSchedule(status: JsonObject, group: String): JsonObject? =
     status.get("groups")?.takeIf { it.isJsonObject }?.asJsonObject
         ?.get(group)?.takeIf { it.isJsonObject }?.asJsonObject
+
+/** The API could read only some hours of this group, so there may be more outages. */
+private fun isIncomplete(status: JsonObject, group: String): Boolean =
+    groupSchedule(status, group)?.text("incomplete").equals("true", ignoreCase = true)
 
 /** Scheduled hours of a Naftogaz group and its outages that name no address. */
 private fun groupIntervals(status: JsonObject, group: String): List<JsonObject> {

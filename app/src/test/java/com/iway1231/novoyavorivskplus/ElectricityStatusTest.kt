@@ -71,6 +71,19 @@ class ElectricityStatusTest {
         assertEquals("UNKNOWN", card(at(14), unread).state())
     }
 
+    @Test fun partlyReadGroupIsUnknownOutsideItsKnownHours() {
+        val partly = json(
+            """{"type":"GROUP_SCHEDULE","date":"2026-12-24","intervals":null,"groups":{
+                "2.1":{"status":"OFF","outages":["08:00-10:00"],"incomplete":true},
+                "2.2":{"status":"OFF","outages":["08:00-10:00"],"incomplete":false}}}"""
+        )
+        assertEquals("OFF", card(at(9), partly).state())
+        assertEquals("UNKNOWN", card(at(12), partly).state())
+        assertEquals(INCOMPLETE_SCHEDULE_NOTE, card(at(12), partly).get("subtitle").asString)
+        assertTrue(card(at(9), partly).get("incomplete").asBoolean)
+        assertEquals("ON", card(at(12), partly, group = "2.2").state())
+    }
+
     @Test fun dayWithoutOutagesIsOn() {
         assertEquals("ON", card(at(9), json("""{"type":"DAILY_STATUS","date":"2026-12-24","groups":null}""")).state())
     }
