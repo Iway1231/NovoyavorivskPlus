@@ -1300,7 +1300,8 @@ private fun WeeklySchedule(section: JsonObject, updatedAt: Long? = null) {
     }.orEmpty().sortedBy { it.startMinutes }
 
     if (outages.isEmpty()) {
-        Text("На цей день відключень не заплановано", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val isUnknown = section.get("status")?.takeUnless { it.isJsonNull }?.asString == "UNKNOWN"
+        Text(if (isUnknown) "Графік для цієї адреси невідомий" else "На цей день відключень не заплановано", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
 
