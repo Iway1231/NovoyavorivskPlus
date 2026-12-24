@@ -57,6 +57,20 @@ class ElectricityStatusTest {
         assertEquals("UNKNOWN", card(at(9), group = "loe:2.1").state())
     }
 
+    @Test fun groupThatApiCouldNotReadIsUnknown() {
+        val unread = json(
+            """{"type":"GROUP_SCHEDULE","date":"2026-12-24","intervals":null,"groups":{"2.1":{"status":"UNKNOWN","outages":[]}}}"""
+        )
+        assertEquals("UNKNOWN", card(at(9), unread).state())
+        assertEquals(ScheduleChange.NONE, scheduleChange(card(at(9)), card(at(9), unread), at(9)))
+        assertEquals(ScheduleChange.NONE, scheduleChange(card(at(9), unread), card(at(9), unread), at(9)))
+
+        // A separate outage of the same group is still shown.
+        unread.add("intervals", json("""{"i":[{"from_time":"13:00","to_time":"14:00","status":"OFF","naftogaz":{"group":"2.1"}}]}""").get("i"))
+        assertEquals("OFF", card(at(13), unread).state())
+        assertEquals("UNKNOWN", card(at(14), unread).state())
+    }
+
     @Test fun dayWithoutOutagesIsOn() {
         assertEquals("ON", card(at(9), json("""{"type":"DAILY_STATUS","date":"2026-12-24","groups":null}""")).state())
     }

@@ -136,7 +136,9 @@ private fun evaluateScheduledState(
     if (selectedGroup.startsWith(LOE_PREFIX)) return ElectricityState.UNKNOWN
     val coversGroup = when (status.text("type")) {
         "DAILY_STATUS", "PLANNED_OUTAGE" -> true
-        "GROUP_SCHEDULE" -> groupSchedule(status, selectedGroup) != null
+        // The API marks a group it could not read from the schedule as UNKNOWN.
+        "GROUP_SCHEDULE" -> groupSchedule(status, selectedGroup)
+            ?.let { !it.text("status").equals("UNKNOWN", ignoreCase = true) } ?: false
         else -> false
     }
     return if (coversGroup) ElectricityState.ON else ElectricityState.UNKNOWN
