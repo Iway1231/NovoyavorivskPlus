@@ -1,0 +1,76 @@
+package com.iway1231.novoyavorivskplus
+
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.LocalDateTime
+
+class WaterStatusTest {
+    private val noon = LocalDateTime.of(2026, 12, 15, 12, 0)
+    private val address = "Новояворівськ, 50-річчя УПА, буд. 5"
+
+    private fun outage(from: String?, to: String?, hasOutage: Boolean?): JsonObject {
+        fun quoted(value: String?) = value?.let { "\"$it\"" } ?: "null"
+        return JsonParser.parseString(
+            """{"type":"WATER_OUTAGE","message":"Тимчасове припинення водопостачання",
+                "date":"2026-12-15","from_time":${quoted(from)},"to_time":${quoted(to)},
+                "locations":["50-річчя УПА, буд. 5"],"has_outage":$hasOutage}"""
+        ).asJsonObject
+    }
+
+    private fun statusOf(status: JsonObject, now: LocalDateTime = noon) =
+        waterSectionFromStatus(status, address, now)!!.get("status").asString
+
+    @Test fun buildingNumberMustMatchExactly() {
+        val location = "Січових Стрільців, буд. 1"
+        assertTrue(isAddressInLocation("Новояворівськ, Січових Стрільців, буд. 1", location))
+        assertFalse(isAddressInLocation("Новояворівськ, Січових Стрільців, буд. 10", location))
+        assertFalse(isAddressInLocation("Новояворівськ, Січових Стрільців, буд. 11", location))
+        assertFalse(isAddressInLocation("Новояворівськ, А. Шептицького, буд. 5А", "А. Шептицького, буд. 5"))
+        assertFalse(isAddressInLocation("Новояворівськ, Січових Стрільців, буд. 16/2А", "Січових Стрільців, буд. 16"))
+    }
+
+    @Test fun wholeStreetAndSettlementMatch() {
+        assertTrue(isAddressInLocation("Новояворівськ, Зелена, буд. 3", "Зелена"))
+        assertTrue(isAddressInLocation("Прилбичі, Шевченка, буд. 3", "Прилбичі"))
+        assertFalse(isAddressInLocation("Новояворівськ, Лісова", "Ліс"))
+        assertFalse(isAddressInLocation("", "Зелена"))
+        assertFalse(isAddressInLocation(address, " . "))
+    }
+
+    @Test fun outageUntilRepairedIsShownAsActive() {
+        val section = waterSectionFromStatus(outage(null, null, true), address, noon)!!
+        assertEquals("OFF", section.get("status").asString)
+        assertTrue(section.get("subtitle").asString.endsWith("Час відновлення невідомий"))
+        assertEquals(0, section.getAsJsonArray("intervals").size())
+    }
+
+    @Test fun outageWithOnlyAnEndTimeStopsOnTime() {
+        assertEquals("OFF", statusOf(outage(null, "17:30", true)))
+        assertEquals("UNKNOWN", statusOf(outage(null, "17:30", true), noon.withHour(18)))
+    }
+
+    @Test fun missingTimesAreNotAnOutageUnlessTheApiSaysSo() {
+        assertEquals("UNKNOWN", statusOf(outage(null, null, null)))
+        assertEquals("UNKNOWN", statusOf(outage("10:00", null, null)))
+        assertEquals("UNKNOWN", statusOf(outage(null, null, true), noon.plusDays(1)))
+        assertEquals("ON", statusOf(outage("15:00", "16:00", false)))
+    }
+
+    @Test fun outageWithBothTimesFollowsTheClock() {
+        assertEquals("OFF", statusOf(outage("10:00", "16:00", true)))
+        assertEquals("UNKNOWN", statusOf(outage("10:00", "16:00", true), noon.withHour(16)))
+    }
+
+    @Test fun outageElsewhereIsNotShown() {
+        val status = outage(null, null, true)
+        assertNull(waterSectionFromStatus(status, "Новояворівськ, 50-річчя УПА, буд. 3", noon))
+        status.remove("locations")
+        assertNotNull(waterSectionFromStatus(status, "", noon))
+    }
+}

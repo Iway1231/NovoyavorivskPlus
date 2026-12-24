@@ -1,0 +1,103 @@
+package com.iway1231.novoyavorivskplus
+
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
+import java.util.Locale
+
+/** Splits an address into words; "16/2А" and "50-річчя" stay whole. */
+private fun addressWords(value: String): List<String> =
+    Regex("[\\p{L}\\p{N}]+(?:[/-][\\p{L}\\p{N}]+)*")
+        .findAll(value.lowercase(Locale.ROOT))
+        .map { it.value }
+        .toList()
+
+/**
+ * Checks that the location appears in the address as whole words, so that
+ * "буд. 1" does not match "буд. 10".
+ */
+internal fun isAddressInLocation(address: String, location: String): Boolean {
+    val words = addressWords(location)
+    return words.isNotEmpty() && addressWords(address).windowed(words.size).any { it == words }
+}
+
+internal fun waterSectionFromStatus(
+    status: JsonObject?,
+    selectedAddress: String = "",
+    now: LocalDateTime = LocalDateTime.now(ZoneId.of("Europe/Kyiv"))
+): JsonObject? {
+    if (status == null) return null
+    val locationValues = status.get("locations")?.takeIf { it.isJsonArray }?.asJsonArray
+        ?.mapNotNull { it.takeUnless { value -> value.isJsonNull }?.asString }
+        .orEmpty()
+    if (locationValues.isNotEmpty() && locationValues.none { isAddressInLocation(selectedAddress, it) }) return null
+    val date = status.get("date")?.takeUnless { it.isJsonNull }?.asString
+    val from = status.get("from_time")?.takeUnless { it.isJsonNull }?.asString
+    val to = status.get("to_time")?.takeUnless { it.isJsonNull }?.asString
+    val message = status.get("message")?.takeUnless { it.isJsonNull }?.asString
+        ?: "Тимчасове припинення водопостачання"
+    val locations = locationValues.joinToString(", ")
+    val type = status.get("type")?.takeUnless { it.isJsonNull }?.asString.orEmpty()
+    val explicitHasOutage = status.get("has_outage")?.takeUnless { it.isJsonNull }?.asBoolean
+    val start = intervalMinuteValue(from)
+    val end = intervalMinuteValue(to)
+    val isToday = date?.let { runCatching { LocalDate.parse(it) == now.toLocalDate() }.getOrNull() } == true
+    // Without both times only the API knows whether the outage is going on.
+    val timesAreKnown = start != null && end != null
+    val active = isToday && type.equals("WATER_OUTAGE", ignoreCase = true) &&
+        (if (timesAreKnown) explicitHasOutage != false else explicitHasOutage == true) &&
+        now.hour * 60 + now.minute in (start ?: 0) until (end ?: (24 * 60))
+    val resolvedStatus = when {
+        explicitHasOutage == false -> "ON"
+        active -> "OFF"
+        else -> "UNKNOWN"
+    }
+    return JsonObject().apply {
+        addProperty("id", "water")
+        addProperty("label", "Водопостачання")
+        addProperty("status", resolvedStatus)
+        addProperty("title", message)
+        addProperty("subtitle", buildString {
+            if (locations.isNotBlank()) append(locations)
+            val time = when {
+                from != null && to != null -> "Час: $from–$to"
+                to != null -> "До $to"
+                from != null -> "З $from, час відновлення невідомий"
+                active -> "Час відновлення невідомий"
+                else -> null
+            }
+            if (time != null) {
+                if (isNotEmpty()) append(" • ")
+                append(time)
+            }
+            if (isEmpty()) append("Поточний стан не підтверджено")
+        })
+        if (date == null) add("date", com.google.gson.JsonNull.INSTANCE) else addProperty("date", date)
+        add("intervals", JsonArray().apply {
+            if (start != null && end != null && end > start) {
+                add(JsonObject().apply {
+                    addProperty("from_time", from)
+                    addProperty("to_time", to)
+                    addProperty("status", "OFF")
+                })
+            }
+        })
+        status.get("source")?.let { add("source", it.deepCopy()) }
+        status.get("channel")?.let { add("channel", it.deepCopy()) }
+        status.get("confidence")?.let { add("confidence", it.deepCopy()) }
+        status.get("locations")?.let { add("locations", it.deepCopy()) }
+        status.get("has_outage")?.let { add("has_outage", it.deepCopy()) }
+    }
+}
+
+internal fun mergeWaterSection(home: JsonObject, waterStatus: JsonObject?, selectedAddress: String = ""): JsonObject {
+    val water = waterSectionFromStatus(waterStatus, selectedAddress)
+    val sections = home.getAsJsonArray("sections") ?: JsonArray().also { home.add("sections", it) }
+    val index = sections.indexOfFirst { it.isJsonObject && it.asJsonObject.get("id")?.asString == "water" }
+    if (water == null) {
+        if (index >= 0) sections.remove(index)
+    } else if (index >= 0) sections[index] = water else sections.add(water)
+    return home
+}
