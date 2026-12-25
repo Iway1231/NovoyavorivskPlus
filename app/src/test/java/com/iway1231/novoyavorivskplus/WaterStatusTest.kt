@@ -73,4 +73,31 @@ class WaterStatusTest {
         status.remove("locations")
         assertNotNull(waterSectionFromStatus(status, "", noon))
     }
+
+    private fun textsOf(status: JsonObject, now: LocalDateTime = noon) = waterSectionFromStatus(status, address, now)!!
+        .let { Triple(it.get("status").asString, it.get("title").asString, it.get("subtitle").asString) }
+
+    private fun noNotice(hasOutage: String, message: String) =
+        JsonParser.parseString("""{"type":"WATER_STATUS","has_outage":$hasOutage,"message":"$message"}""").asJsonObject
+
+    @Test fun badgeAndTextSayTheSame() {
+        assertEquals(Triple("ON", "Вода має бути", "Актуальних повідомлень про відключення води немає"),
+            textsOf(noNotice("false", "Актуальних повідомлень про відключення води немає")))
+        assertEquals(Triple("UNKNOWN", "Дані недоступні", "Поточний стан не підтверджено"),
+            textsOf(noNotice("null", "Дані недоступні")))
+        assertEquals("UNKNOWN", statusOf(JsonObject()))
+    }
+
+    @Test fun outageAheadIsAnnounced() {
+        val ahead = outage("15:00", "16:00", false)
+        assertEquals(Triple("ON", "Вода має бути", "Заплановано відключення: 50-річчя УПА, буд. 5 • Час: 15:00–16:00"), textsOf(ahead))
+        assertEquals("Заплановано відключення на 15.12: 50-річчя УПА, буд. 5 • Час: 15:00–16:00", textsOf(ahead, noon.minusDays(1)).third)
+    }
+
+    @Test fun cachedAnswerDoesNotPromiseWaterDuringTheOutage() {
+        val ahead = outage("15:00", "16:00", false)
+        assertEquals("OFF", statusOf(ahead, noon.withHour(15)))
+        assertEquals("UNKNOWN", statusOf(ahead, noon.withHour(16)))
+        assertEquals("UNKNOWN", statusOf(ahead, noon.plusDays(1)))
+    }
 }

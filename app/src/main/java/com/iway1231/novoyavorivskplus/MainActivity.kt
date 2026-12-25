@@ -77,12 +77,16 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.iway1231.novoyavorivskplus.api.ApiClient
 import com.iway1231.novoyavorivskplus.ui.theme.НовояворівськTheme
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import java.time.LocalDate
@@ -145,7 +149,19 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private fun scheduleSummary(section: JsonObject?, now: LocalDateTime = LocalDateTime.now(KYIV_ZONE)): String {
+/** What the list says when no outage is ahead: no known hours do not mean no outages. */
+private fun noOutagesAheadText(section: JsonObject): String {
+    val incomplete = section.get("incomplete")?.takeIf { it.isJsonPrimitive }?.asBoolean == true
+    val status = section.get("status")?.takeIf { it.isJsonPrimitive }?.asString
+    return when {
+        status == "OFF" -> "Зараз є відключення"
+        incomplete -> INCOMPLETE_SCHEDULE_NOTE
+        status == "ON" -> "За графіком відключень не заплановано до кінця доби"
+        else -> "Немає актуального графіка"
+    }
+}
+
+internal fun scheduleSummary(section: JsonObject?, now: LocalDateTime = LocalDateTime.now(KYIV_ZONE)): String {
     if (section == null) return ""
     if (section.get("source_available")?.takeUnless { it.isJsonNull }?.asBoolean == false) return "Немає актуального графіка"
     val date = section.get("date")?.takeUnless { it.isJsonNull }?.asString?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
@@ -158,7 +174,7 @@ private fun scheduleSummary(section: JsonObject?, now: LocalDateTime = LocalDate
         val status = item.get("status")?.takeUnless { it.isJsonNull }?.asString
         if (status == "ON" || end <= start) null else start to end
     }?.sortedBy { it.first }.orEmpty()
-    if (intervals.isEmpty()) return "За графіком відключень не заплановано до кінця доби"
+    if (intervals.isEmpty()) return noOutagesAheadText(section)
     if (date.isAfter(now.toLocalDate())) {
         val next = intervals.first()
         val nextDateTime = date.atStartOfDay().plusMinutes(next.first.toLong())
@@ -171,7 +187,7 @@ private fun scheduleSummary(section: JsonObject?, now: LocalDateTime = LocalDate
     val next = current ?: intervals.firstOrNull { it.first > minuteNow }
     if (current != null) return "До ввімкнення: ${formatCountdown(current.second - minuteNow)}"
     if (next != null) return "До відключення: ${formatCountdown(next.first - minuteNow)}"
-    return "За графіком відключень не заплановано до кінця доби"
+    return noOutagesAheadText(section)
 }
 
 private fun formatCountdown(minutes: Int): String {
@@ -196,7 +212,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
     var selectedGroup by remember { mutableStateOf(savedLocations.firstOrNull()?.groupId ?: preferences.getString("naftogaz_group", "2.1") ?: "2.1") }
     var groups by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
     var home by remember { mutableStateOf<JsonObject?>(null) }
-    var powerStatus by remember { mutableStateOf<JsonObject?>(null) }
+    var powerStatus by remember { mutableStateOf(cachedJson(preferences, "cache_power")) }
     var waterStatus by remember { mutableStateOf<JsonObject?>(null) }
     var loadingGroups by remember { mutableStateOf(true) }
     var loadingHome by remember { mutableStateOf(false) }
@@ -211,7 +227,9 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
     var editingLocation by remember { mutableStateOf<SavedLocation?>(null) }
     var nicknameDraft by remember { mutableStateOf("") }
     var detailLocation by remember { mutableStateOf<SavedLocation?>(null) }
+    var now by remember { mutableStateOf(LocalDateTime.now(KYIV_ZONE)) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     suspend fun loadHome(group: String, address: String = selectedAddress, forceRefresh: Boolean = false, allowNetwork: Boolean = true) {
         val cacheId = homeCacheId(group, address)
@@ -265,6 +283,10 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                 .putString("cache_home_$cacheId", freshHome.toString())
                 .putLong("cache_home_time_$cacheId", updatedAt)
                 .apply()
+        } catch (e: CancellationException) {
+            // The app went to the background; that is not a failure to show.
+            loadingHome = false
+            throw e
         } catch (e: Exception) {
             error = e.message ?: "Не вдалося завантажити дані"
         }
@@ -293,6 +315,8 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
     LaunchedEffect(Unit) {
         runCatching { preferences.getString("cache_groups", null)?.let { JsonParser.parseString(it).asJsonArray.map { item -> item.asJsonObject } } }
             .getOrNull()?.let { groups = it }
+        // Known hours must not wait for the network.
+        loadHome(selectedGroup, allowNetwork = false)
         try {
             groups = api.getNaftogazGroups()
             preferences.edit().putString("cache_groups", groups.joinToString(prefix = "[", postfix = "]") { it.toString() }).putLong("cache_groups_time", System.currentTimeMillis()).apply()
@@ -308,10 +332,22 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
         loadHome(selectedGroup)
     }
 
-    LaunchedEffect(savedLocations.map { it.groupId }.distinct().joinToString("|")) {
-        while (true) {
-            delay(CACHE_REFRESH_MS)
-            loadHome(selectedGroup)
+    LaunchedEffect(lifecycleOwner) {
+        var firstStart = true
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            launch {
+                while (true) {
+                    now = LocalDateTime.now(KYIV_ZONE)
+                    delay(60_000L - (now.second * 1000L + now.nano / 1_000_000))
+                }
+            }
+            // The effect above loads the data when the screen opens.
+            if (!firstStart) loadHome(selectedGroup)
+            firstStart = false
+            while (true) {
+                delay(CACHE_REFRESH_MS)
+                loadHome(selectedGroup)
+            }
         }
     }
 
@@ -320,6 +356,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
             location = location,
             home = home,
             powerStatus = powerStatus,
+            now = now,
             loading = loadingHome,
             error = error,
             onRetry = { scope.launch { loadHome(location.groupId, location.address, forceRefresh = true) } },
@@ -383,7 +420,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                     savedLocations.forEach { location ->
                         val locationHome = cachedJson(preferences, "cache_home_${homeCacheId(location.groupId, location.address)}")
                         val locationSection = electricitySection(locationHome)?.let {
-                            addressSpecificElectricity(it, powerStatus, location.address, location.groupId)
+                            addressSpecificElectricity(it, powerStatus, location.address, location.groupId, now)
                         }
                         Row(Modifier.fillMaxWidth().clickable {
                             selectedGroup = location.groupId
@@ -397,7 +434,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                             Column(Modifier.weight(1f)) {
                                 Text(location.nickname, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                                 Text(location.address, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                                val summary = scheduleSummary(locationSection)
+                                val summary = scheduleSummary(locationSection, now)
                                 if (summary.isNotBlank()) Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                             }
                             Text("✎", color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable {
@@ -875,6 +912,7 @@ private fun LocationDetailsScreen(
     location: SavedLocation,
     home: JsonObject?,
     powerStatus: JsonObject?,
+    now: LocalDateTime,
     loading: Boolean,
     error: String?,
     onRetry: () -> Unit,
@@ -905,11 +943,11 @@ private fun LocationDetailsScreen(
         home?.getAsJsonArray("sections")?.forEach { element ->
             val source = element.asJsonObject
             val section = if (source.get("id")?.asString == "electricity") {
-                addressSpecificElectricity(source, powerStatus, location.address, location.groupId).also {
+                addressSpecificElectricity(source, powerStatus, location.address, location.groupId, now).also {
                     cacheUpdatedAt?.let { timestamp -> it.addProperty("_cache_updated_at", timestamp) }
                 }
             } else source
-            ServiceCard(section, darkTheme)
+            ServiceCard(section, darkTheme, now.toLocalDate())
         }
         error?.let { message -> LoadErrorCard(message, onRetry) }
     }
