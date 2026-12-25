@@ -896,7 +896,7 @@ private fun LocationDetailsScreen(
             Column(Modifier.fillMaxWidth().padding(18.dp)) {
                 Text("ГРУПА ВІДКЛЮЧЕНЬ", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
-                Text("Група ${displayGroup(location.groupLabel)}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text(loeGroupTitle(electricitySection(home)).takeIf { location.isLoe } ?: "Група ${displayGroup(location.groupLabel)}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             }
         }
         if (loading && home == null) {
@@ -1321,8 +1321,8 @@ private fun WeeklySchedule(section: JsonObject, today: LocalDate, updatedAt: Lon
 }
 
 private fun displayGroup(group: String): String {
-    if (!group.startsWith("loe:")) return group
     val value = group.removePrefix("loe:")
+    if (value == group && value != "unknown") return group
     return if (value == "unknown") "дані уточнюються" else "ГПВ $value"
 }
 

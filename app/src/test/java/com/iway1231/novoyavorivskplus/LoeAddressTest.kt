@@ -102,6 +102,17 @@ class LoeAddressTest {
         assertEquals("Адресу не знайдено", card(unknown, at(9)).get("title").asString)
     }
 
+    @Test fun groupComesFromTheAnswer() {
+        assertEquals("Група ГПВ 2.2 · ГАВ 6", loeGroupTitle(section(extra = ""","loe":{"gpv":"2.2","gav":"6"}""")))
+        assertEquals("Група ГПВ 2.2", loeGroupTitle(section(extra = ""","loe":{"gpv":"2.2","gav":null}""")))
+        assertNull(loeGroupTitle(section()))
+        assertNull(loeGroupTitle(null))
+
+        val withoutGroup = section(status = "UNKNOWN", outages = "[]", extra = ""","loe":{"gpv":null,"gav":"6"}""")
+        assertEquals(NO_LOE_GROUP, loeGroupTitle(withoutGroup))
+        assertTrue(card(withoutGroup, at(9)).get("subtitle").asString.contains("не вказує"))
+    }
+
     @Test fun reportedOutageIsShownWhileItIsRecent() {
         val reported = section(status = "OFF", outages = "[]", task = true).apply { addProperty("_cache_updated_at", millis(at(12))) }
         assertEquals("OFF", card(reported, at(12, 10)).state())

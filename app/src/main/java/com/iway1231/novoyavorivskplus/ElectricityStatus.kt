@@ -126,6 +126,19 @@ private fun nextOutageText(intervals: List<JsonObject>, now: LocalDateTime): Str
     else "За графіком відключень не заплановано до кінця доби"
 }
 
+internal const val NO_LOE_GROUP = "Адреса без групи ГПВ"
+
+/**
+ * The group as Lvivoblenergo gives it now, or null when it did not answer. The
+ * saved one is missing if the request failed while the address was being added.
+ */
+internal fun loeGroupTitle(section: JsonObject?): String? {
+    val groups = section?.get("source")?.takeIf { it.isJsonObject }?.asJsonObject
+        ?.get("loe")?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+    val gpv = groups.text("gpv") ?: return NO_LOE_GROUP
+    return listOfNotNull("Група ГПВ $gpv", groups.text("gav")?.let { "ГАВ $it" }).joinToString(" · ")
+}
+
 /**
  * Builds the card of a Lvivoblenergo address from its own section: the general
  * status is published by Naftogaz and says nothing about these addresses.
@@ -173,6 +186,8 @@ private fun loeElectricity(section: JsonObject, result: JsonObject, now: LocalDa
                     "Не вдалося перевірити відключення" to "Дані Львівобленерго тимчасово недоступні"
                 source?.text("error") != null ->
                     "Адресу не знайдено" to "Видаліть адресу та додайте її ще раз"
+                loeGroupTitle(section) == NO_LOE_GROUP ->
+                    "Поточний стан не підтверджено" to "Львівобленерго не вказує для цієї адреси групу погодинних відключень"
                 else -> "Поточний стан не підтверджено" to "Немає актуального графіка для цієї адреси"
             }
             result.addProperty("title", title)
