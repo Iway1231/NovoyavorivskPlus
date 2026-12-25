@@ -609,7 +609,7 @@ private fun LoeAddressDialog(
                         items(buildings.filter { query.isBlank() || it.contains(query, true) }) { item ->
                             Button(onClick = {
                                 scope.launch {
-                                    val result = runCatching { ApiClient.api.lookupLoe(city, street, item) }.getOrNull()
+                                    val result = runCatching { ApiClient.withTransientRetry { ApiClient.api.lookupLoe(city, street, item) } }.getOrNull()
                                     val loe = result?.get("loe")?.takeIf { it.isJsonObject }?.asJsonObject
                                     val gpv = loe?.get("gpv")?.takeUnless { it.isJsonNull }?.asString
                                     val gav = loe?.get("gav")?.takeUnless { it.isJsonNull }?.asString
