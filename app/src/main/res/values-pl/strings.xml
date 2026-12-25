@@ -22,6 +22,9 @@
     <string name="updating_data">Aktualizujemy dane…</string>
     <string name="address_name">Nazwa adresu</string>
     <string name="address_name_hint">Na przykład: Działka lub Mój dom</string>
+    <string name="address_added">Dodano adres</string>
+    <string name="address_name_optional">Nazwa (opcjonalnie)</string>
+    <string name="skip">Pomiń</string>
     <string name="retry">Spróbuj ponownie</string>
     <string name="error_offline">Wygląda na to, że nie ma internetu. Sprawdź Wi-Fi lub dane komórkowe.</string>
     <string name="error_timeout">Serwer długo nie odpowiada. Internet może być wolny.</string>

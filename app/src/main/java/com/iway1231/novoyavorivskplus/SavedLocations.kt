@@ -38,11 +38,7 @@ internal suspend fun PowerApi.getHomeFor(groupId: String, address: String): Json
 }
 
 internal fun loadSavedLocations(preferences: SharedPreferences): List<SavedLocation> {
-    val stored = preferences.getString("saved_locations", "").orEmpty()
-    val parsed = stored.split("||").mapNotNull { item ->
-        val parts = item.split("::", limit = 4)
-        if (parts.size >= 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) SavedLocation(parts[0], parts[1], parts.getOrNull(2).orEmpty().ifBlank { parts[1] }, parts.getOrNull(3).orEmpty().ifBlank { parts[0] }) else null
-    }
+    val parsed = decodeLocations(preferences.getString("saved_locations", "").orEmpty())
     // An empty list means that the last address was removed, so the old one must not come back.
     if (parsed.isNotEmpty() || preferences.contains("saved_locations")) return parsed
     val oldAddress = preferences.getString("selected_address", "").orEmpty()
@@ -51,7 +47,36 @@ internal fun loadSavedLocations(preferences: SharedPreferences): List<SavedLocat
 }
 
 internal fun saveLocations(preferences: SharedPreferences, locations: List<SavedLocation>) {
-    preferences.edit().putString("saved_locations", locations.joinToString("||") { "${it.groupId}::${it.address}::${it.nickname}" }).apply()
+    preferences.edit().putString("saved_locations", encodeLocations(locations)).apply()
+}
+
+internal fun encodeLocations(locations: List<SavedLocation>): String =
+    locations.joinToString("||") { "${it.groupId}::${escapeSeparators(it.address)}::${escapeSeparators(it.nickname)}" }
+
+/** Also reads the entries of versions up to 1.0.3, which were saved without escaping. */
+internal fun decodeLocations(stored: String): List<SavedLocation> = stored.split("||").mapNotNull { item ->
+    val parts = item.split("::", limit = 4)
+    if (parts.size < 2 || parts[0].isBlank() || parts[1].isBlank()) return@mapNotNull null
+    val address = unescapeSeparators(parts[1])
+    SavedLocation(
+        groupId = parts[0],
+        address = address,
+        nickname = unescapeSeparators(parts.getOrNull(2).orEmpty()).ifBlank { address },
+        groupLabel = parts.getOrNull(3).orEmpty().ifBlank { parts[0] }
+    )
+}
+
+// A name typed by the user may hold the characters that separate the saved entries.
+private fun escapeSeparators(value: String): String =
+    value.replace("%", "%25").replace(":", "%3A").replace("|", "%7C")
+
+private fun unescapeSeparators(value: String): String =
+    value.replace("%7C", "|").replace("%3A", ":").replace("%25", "%")
+
+/** Adds an address, or moves it to the end with the name it already has. */
+internal fun List<SavedLocation>.withAddress(groupId: String, address: String, groupLabel: String): List<SavedLocation> {
+    val nickname = firstOrNull { it.address == address }?.nickname ?: address
+    return filterNot { it.address == address } + SavedLocation(groupId, address, nickname, groupLabel)
 }
 
 internal fun cachedJson(preferences: SharedPreferences, key: String): JsonObject? =

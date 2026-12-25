@@ -14,6 +14,7 @@ import okhttp3.mockwebserver.SocketPolicy
 import org.junit.Rule
 import org.junit.Test
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import java.io.File
 import java.util.concurrent.atomic.AtomicReference
@@ -46,9 +47,13 @@ class HomeScreenIntegrationTest {
                     return json("""{"type":"GROUP_SCHEDULE","date":"$date","groups":$groups}""")
                 }
                 return when (path) {
-                    "/api/v1/naftogaz/groups" -> json("""[{"id":"2.2"},{"id":"4.1"},{"id":"6.1"}]""")
+                    "/api/v1/naftogaz/groups" -> json("""[{"id":"2.2"},{"id":"4.1"},{"id":"6.1","settlements":["Шкло"]}]""")
                     "/api/v1/mobile/home" -> json("""{"sections":[{"id":"electricity","label":"Електроенергія","status":"UNKNOWN"},{"id":"water","label":"Водопостачання","status":"UNKNOWN"}]}""")
                     "/api/v1/water/status" -> json("""{"type":"WATER_OUTAGE","message":"Тимчасове припинення водопостачання","date":"$today","from_time":"10:30","to_time":"16:00","locations":[]}""")
+                    "/api/v1/loe/cities" -> json("""{"cities":["Шкло"]}""")
+                    "/api/v1/loe/streets" -> json("""{"streets":["Шевченка"]}""")
+                    "/api/v1/loe/buildings" -> json("""{"buildings":["5"]}""")
+                    "/api/v1/loe/lookup" -> json("""{"group":"4.1"}""")
                     else -> MockResponse().setResponseCode(404)
                 }
             }
@@ -121,6 +126,55 @@ class HomeScreenIntegrationTest {
         waitText("14:00–18:00")
         compose.onNodeWithText("18:00–22:00").assertDoesNotExist()
     }
+
+    @Test fun newAddressCanBeNamedRightAway() {
+        start()
+        addShklo()
+        compose.onNode(hasSetTextAction()).performTextInput("Дім || Шкло")
+        screenshot("name-new-address")
+        compose.onNodeWithText("Зберегти").performClick()
+        waitNameDialogClosed()
+        waitText("Дім || Шкло")
+        assertEquals(listOf("Дім 2.2", "Дім 4.1", "Дім || Шкло"), savedNames())
+        screenshot("named-address")
+    }
+
+    @Test fun newAddressStaysWithoutAName() {
+        start()
+        addShklo()
+        compose.onNodeWithText("Пропустити").performClick()
+        waitNameDialogClosed()
+        assertEquals(listOf("Дім 2.2", "Дім 4.1", "Шкло"), savedNames())
+    }
+
+    @Test fun newLvivoblenergoAddressCanBeNamedRightAway() {
+        start()
+        waitText("+ Додати")
+        compose.onNodeWithText("+ Додати").performScrollTo().performClick()
+        for (choice in listOf("Додати адресу Львівобленерго", "Шкло", "Шевченка", "5")) {
+            waitText(choice)
+            compose.onNodeWithText(choice).performClick()
+        }
+        waitText("Адресу додано")
+        compose.onNode(hasSetTextAction()).performTextInput("Дача")
+        compose.onNodeWithText("Зберегти").performClick()
+        waitNameDialogClosed()
+        assertEquals(listOf("Дім 2.2", "Дім 4.1", "Дача"), savedNames())
+    }
+
+    private fun addShklo() {
+        waitText("+ Додати")
+        compose.onNodeWithText("+ Додати").performScrollTo().performClick()
+        waitText("Шкло")
+        compose.onNodeWithText("Шкло").performClick()
+        waitText("Адресу додано")
+    }
+
+    private fun waitNameDialogClosed() = compose.waitUntil(8_000) {
+        compose.onAllNodesWithText("Адресу додано").fetchSemanticsNodes().isEmpty()
+    }
+
+    private fun savedNames() = loadSavedLocations(context.getSharedPreferences("home_validation", 0)).map { it.nickname }
 
     @Test fun staleSchedule() = checkSchedule("STALE", "Немає актуального графіка для цієї адреси", "stale")
     @Test fun unknownSchedule() = checkSchedule("UNKNOWN", "Графік для цієї адреси невідомий", "unknown")
