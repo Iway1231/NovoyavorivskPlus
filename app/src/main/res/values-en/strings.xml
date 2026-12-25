@@ -127,6 +127,7 @@
     <string name="water_waiting">Waiting for new data from the water utility</string>
     <string name="water_planned">Outage planned</string>
     <string name="water_planned_on">Outage planned for %1$s</string>
+    <string name="water_elsewhere">The outage notice is for other addresses: %1$s</string>
     <string name="water_time">Time: %1$s–%2$s</string>
     <string name="water_until">Until %1$s</string>
     <string name="water_from">From %1$s, end time unknown</string>

@@ -127,6 +127,7 @@
     <string name="water_waiting">Очікується оновлення даних водоканалу</string>
     <string name="water_planned">Заплановано відключення</string>
     <string name="water_planned_on">Заплановано відключення на %1$s</string>
+    <string name="water_elsewhere">Повідомлення про відключення стосується інших адрес: %1$s</string>
     <string name="water_time">Час: %1$s–%2$s</string>
     <string name="water_until">До %1$s</string>
     <string name="water_from">З %1$s, час відновлення невідомий</string>

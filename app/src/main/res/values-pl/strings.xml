@@ -127,6 +127,7 @@
     <string name="water_waiting">Oczekiwanie na nowe dane z wodociągów</string>
     <string name="water_planned">Zaplanowano przerwę</string>
     <string name="water_planned_on">Zaplanowano przerwę na %1$s</string>
+    <string name="water_elsewhere">Komunikat o przerwie dotyczy innych adresów: %1$s</string>
     <string name="water_time">Godziny: %1$s–%2$s</string>
     <string name="water_until">Do %1$s</string>
     <string name="water_from">Od %1$s, czas przywrócenia nieznany</string>

@@ -10,9 +10,12 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Build
+import android.os.SystemClock
+import android.widget.RemoteViews
 import com.google.gson.JsonObject
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.time.temporal.ChronoUnit
 
 private val REMINDER_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
 
@@ -22,12 +25,14 @@ class OutageNotificationReceiver : BroadcastReceiver() {
         internal const val EXTRA_START = "start"
         internal const val EXTRA_START_MILLIS = "start_millis"
         internal const val EXTRA_NOTIFICATION_ID = "notification_id"
+        private const val NO_START = Long.MAX_VALUE
 
         fun showTest(context: Context) {
-            val start = LocalDateTime.now(KYIV_ZONE).plusMinutes(30)
+            val start = LocalDateTime.now(KYIV_ZONE).truncatedTo(ChronoUnit.MINUTES).plusMinutes(30)
             val intent = Intent(context, OutageNotificationReceiver::class.java)
                 .putExtra(EXTRA_ADDRESS, context.strings.get(R.string.reminder_test_address))
                 .putExtra(EXTRA_START, start.format(REMINDER_TIME))
+                .putExtra(EXTRA_START_MILLIS, start.atZone(KYIV_ZONE).toInstant().toEpochMilli())
                 .putExtra(EXTRA_NOTIFICATION_ID, 900001)
             context.sendBroadcast(intent)
         }
@@ -36,7 +41,9 @@ class OutageNotificationReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         // Android may deliver an alarm late, even after the outage has started.
         // Alarms set by version 1.0.3 carry no start in milliseconds.
-        if (System.currentTimeMillis() >= intent.getLongExtra(EXTRA_START_MILLIS, Long.MAX_VALUE)) return
+        val startMillis = intent.getLongExtra(EXTRA_START_MILLIS, NO_START)
+        val millisLeft = startMillis - System.currentTimeMillis()
+        if (millisLeft <= 0) return
         // The language may have changed since the reminder was planned.
         val strings = context.inAppLanguage().strings
         val channelId = "outage_notifications"
@@ -55,11 +62,25 @@ class OutageNotificationReceiver : BroadcastReceiver() {
         } else {
             Notification.Builder(context)
         }
+        if (startMillis == NO_START) {
+            builder.setStyle(Notification.BigTextStyle().bigText(text))
+        } else {
+            // The phone itself counts down, so the time left is right whenever the
+            // reminder is shown or read. At zero it would go below, so it is removed.
+            fun countdown(layout: Int) = RemoteViews(context.packageName, layout).apply {
+                setTextViewText(R.id.reminder_title, title)
+                setChronometer(R.id.reminder_countdown, SystemClock.elapsedRealtime() + millisLeft, strings.get(R.string.until_outage, "%s"), true)
+                setTextViewText(R.id.reminder_address, text)
+            }
+            builder.setStyle(Notification.DecoratedCustomViewStyle())
+                .setCustomContentView(countdown(R.layout.reminder_collapsed))
+                .setCustomBigContentView(countdown(R.layout.reminder_expanded))
+                .setTimeoutAfter(millisLeft)
+        }
         manager.notify(intent.getIntExtra(EXTRA_NOTIFICATION_ID, 0), builder
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle(title)
             .setContentText(text)
-            .setStyle(Notification.BigTextStyle().bigText(text))
             .setAutoCancel(true)
             .setDefaults(Notification.DEFAULT_ALL)
             .build())
