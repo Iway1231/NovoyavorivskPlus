@@ -1025,10 +1025,10 @@ private fun ServerRestartingText() {
 
 @Composable
 private fun LoadErrorCard(error: LoadError, showingSaved: Boolean, onRetry: () -> Unit) {
-    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF1F0)), shape = RoundedCornerShape(16.dp)) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp)) {
-            Text(stringResource(error.message), color = Color(0xFF9F3028), style = MaterialTheme.typography.bodyMedium)
-            if (showingSaved) Text(stringResource(R.string.error_showing_saved), color = Color(0xFF9F3028), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(error.message), color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
+            if (showingSaved) Text(stringResource(R.string.error_showing_saved), color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(8.dp))
             Text(stringResource(R.string.retry), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clickable(onClick = onRetry))
