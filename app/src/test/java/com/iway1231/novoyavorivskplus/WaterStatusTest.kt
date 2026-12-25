@@ -67,9 +67,43 @@ class WaterStatusTest {
         assertEquals("UNKNOWN", statusOf(outage("10:00", "16:00", true), noon.withHour(16)))
     }
 
-    @Test fun outageElsewhereIsNotShown() {
+    private fun elsewhere(status: JsonObject, address: String, now: LocalDateTime = noon) =
+        waterSectionFromStatus(ukrainian, status, address, now)!!
+
+    @Test fun outageElsewhereKeepsTheCard() {
+        for (status in listOf(outage(null, null, true), outage("10:00", "16:00", true), outage("15:00", "16:00", false))) {
+            val section = elsewhere(status, "Новояворівськ, 50-річчя УПА, буд. 3")
+            assertEquals("ON", section.get("status").asString)
+            assertEquals("Вода має бути", section.get("title").asString)
+            assertEquals("Повідомлення про відключення стосується інших адрес: 50-річчя УПА, буд. 5", section.get("subtitle").asString)
+            // Nothing of the other address may look like this address's own outage.
+            assertEquals(0, section.getAsJsonArray("intervals").size())
+            assertTrue(section.get("date").isJsonNull)
+            assertFalse(section.has("has_outage"))
+        }
+    }
+
+    @Test fun waterIsNotPromisedFromAnOldNotice() {
+        assertEquals("UNKNOWN", elsewhere(outage(null, null, true), "Прилбичі", noon.plusDays(1)).get("status").asString)
+    }
+
+    @Test fun waterIsNotPromisedWhenTheStreetIsOnlySpelledDifferently() {
         val status = outage(null, null, true)
-        assertNull(waterSectionFromStatus(ukrainian, status, "Новояворівськ, 50-річчя УПА, буд. 3", noon))
+        status.add("locations", JsonParser.parseString("""["А. Шептицького, буд. 5"]"""))
+        fun state(address: String) = elsewhere(status, address).get("status").asString
+        assertEquals("UNKNOWN", state("Новояворівськ, Шептицького Андрея, буд. 5"))
+        assertEquals("ON", state("Новояворівськ, Шептицького Андрея, буд. 7"))
+        assertEquals("ON", state("Новояворівськ, Зелена, буд. 5"))
+    }
+
+    @Test fun hyphenInTheBuildingNumberDoesNotMatter() {
+        assertTrue(isAddressInLocation("Новояворівськ, Січових Стрільців, буд. 9-А", "Січових Стрільців, буд. 9А"))
+        assertFalse(isAddressInLocation("Новояворівськ, Січових Стрільців, буд. 9-А", "Січових Стрільців, буд. 9"))
+    }
+
+    @Test fun noticeWithPlacesNeedsAChosenAddress() {
+        val status = outage(null, null, true)
+        assertNull(waterSectionFromStatus(ukrainian, status, "", noon))
         status.remove("locations")
         assertNotNull(waterSectionFromStatus(ukrainian, status, "", noon))
     }
