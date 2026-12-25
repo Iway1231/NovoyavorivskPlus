@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Home screen -->
+    <string name="app_name">Novoyavorivsk+</string>
+    <string name="home_tagline">Usługi miejskie pod ręką</string>
+    <string name="menu">Menu</string>
+    <string name="back">Wstecz</string>
+    <string name="close">Zamknij</string>
+    <string name="save">Zapisz</string>
+    <string name="cancel">Anuluj</string>
+    <string name="search">Szukaj</string>
+    <string name="my_addresses">MOJE ADRESY</string>
+    <string name="add_short">+ Dodaj</string>
+    <string name="add_first_address">Dodaj pierwszy adres</string>
+    <string name="add_address">Dodaj adres</string>
+    <string name="my_address">MÓJ ADRES</string>
+    <string name="change_address">Zmień adres</string>
+    <string name="outage_group">GRUPA WYŁĄCZEŃ</string>
+    <string name="updating_data">Aktualizujemy dane…</string>
+    <string name="address_name">Nazwa adresu</string>
+    <string name="address_name_hint">Na przykład: Działka lub Mój dom</string>
+    <string name="retry">Spróbuj ponownie</string>
+    <string name="error_no_connection">Brak połączenia z serwerem. Sprawdź internet</string>
+    <string name="error_load_data">Nie udało się pobrać danych</string>
+    <string name="error_load_groups">Nie udało się pobrać listy grup</string>
+
+    <!-- Adding an address -->
+    <string name="choose_settlement">Wybierz miejscowość</string>
+    <string name="choose_street">Wybierz ulicę</string>
+    <string name="choose_street_or_settlement">Wybierz adres lub miejscowość</string>
+    <string name="choose_building">Wybierz numer budynku</string>
+    <string name="add_loe_address">Dodaj adres Lvivoblenergo</string>
+    <string name="settlement_name">Nazwa miejscowości (po ukraińsku)</string>
+    <string name="settlement_not_found">Nie znaleziono miejscowości</string>
+    <string name="settlement_value">Miejscowość: %1$s</string>
+    <string name="street_or_address">Ulica lub adres (po ukraińsku)</string>
+    <string name="address_not_found">Nie znaleziono adresu</string>
+    <string name="street_choose_building">%1$s · wybierz budynek</string>
+    <string name="choose_address_again">Wybierz adres jeszcze raz</string>
+    <string name="building_number">%1$s</string>
+
+    <!-- Outage groups -->
+    <string name="group_title">Grupa %1$s</string>
+    <string name="group_hourly">%1$s</string>
+    <string name="group_emergency">awaryjna %1$s</string>
+    <string name="group_unknown">jeszcze nieustalona</string>
+    <string name="group_missing">Adres bez grupy wyłączeń godzinowych</string>
+
+    <!-- Menu and language -->
+    <string name="menu_support">Wesprzyj projekt</string>
+    <string name="menu_about">O aplikacji</string>
+    <string name="menu_contact">Skontaktuj się ze mną</string>
+    <string name="menu_theme_light">Jasny motyw</string>
+    <string name="menu_theme_dark">Ciemny motyw</string>
+    <string name="menu_language">Język · Language</string>
+    <string name="menu_test_notification">Testowe powiadomienie</string>
+    <string name="menu_refresh">Odśwież dane</string>
+    <string name="language_system">Taki jak w telefonie</string>
+    <string name="developer">Autor</string>
+    <string name="developer_name">Ivan-Demian Tuchapets</string>
+    <string name="developer_value">Autor: %1$s</string>
+
+    <!-- About -->
+    <string name="about_purpose">Stworzyliśmy tę aplikację jako bezpłatną i wygodną pomoc podczas wyłączeń prądu.</string>
+    <string name="about_accuracy">Rzeczywiste wyłączenia mogą różnić się od planowanych z powodu trudnej sytuacji w systemie energetycznym Ukrainy.</string>
+    <string name="about_coverage">Aplikacja obejmuje miejscowości gminy Novoyavorivsk. Harmonogramy pochodzą od Naftogaz Teplo i Lvivoblenergo.</string>
+    <string name="about_independence">Nie jesteśmy powiązani z żadnym dostawcą ani producentem energii elektrycznej.</string>
+    <string name="about_slogan">🇺🇦 Razem zwyciężymy!</string>
+
+    <!-- Service card -->
+    <string name="service">Usługa</string>
+    <string name="service_electricity">Prąd</string>
+    <string name="service_water">Woda</string>
+    <string name="no_data">Brak danych</string>
+    <string name="service_available">Usługa dostępna</string>
+    <string name="service_outage">Planowane wyłączenie</string>
+    <string name="service_unknown">Brak aktualnych danych</string>
+    <string name="pill_on">Jest</string>
+    <string name="pill_off">Brak</string>
+    <string name="state_unconfirmed">Bieżący stan niepotwierdzony</string>
+
+    <!-- Electricity -->
+    <string name="power_expected">Prąd powinien być</string>
+    <string name="power_outage">Brak prądu</string>
+    <string name="outage_now">Trwa wyłączenie</string>
+    <string name="outage_now_address">Pod tym adresem trwa teraz wyłączenie</string>
+    <string name="outage_unscheduled">Lvivoblenergo zgłasza wyłączenie poza harmonogramem</string>
+    <string name="outage_check_failed">Nie udało się sprawdzić wyłączeń</string>
+    <string name="address_data_unavailable">Dane adresowe są chwilowo niedostępne</string>
+    <string name="loe_data_unavailable">Dane Lvivoblenergo są chwilowo niedostępne</string>
+    <string name="readd_address">Usuń adres i dodaj go ponownie</string>
+    <string name="loe_no_hourly_group">Lvivoblenergo nie podaje dla tego adresu grupy wyłączeń godzinowych</string>
+    <string name="next_outage">Następne wyłączenie: %1$s–%2$s</string>
+    <string name="no_outages_until_midnight">Do końca dnia nie zaplanowano wyłączeń</string>
+
+    <!-- Schedule -->
+    <string name="schedule_title">Harmonogram wyłączeń</string>
+    <string name="schedule_updated">Dane zaktualizowano: %1$s</string>
+    <string name="schedule_missing">Brak aktualnego harmonogramu</string>
+    <string name="schedule_missing_address">Brak aktualnego harmonogramu dla tego adresu</string>
+    <string name="schedule_unknown_address">Harmonogram dla tego adresu jest nieznany</string>
+    <string name="schedule_incomplete">Harmonogram odczytano tylko częściowo, możliwe są kolejne wyłączenia</string>
+    <string name="schedule_not_published">Harmonogramu jeszcze nie opublikowano</string>
+    <string name="schedule_day_not_published">Harmonogramu na ten dzień jeszcze nie opublikowano</string>
+    <string name="schedule_day_no_outages">Na ten dzień nie zaplanowano wyłączeń</string>
+    <string name="schedule_past">Ten harmonogram dotyczy minionego dnia</string>
+    <string name="period_unknown">Nie wiadomo</string>
+    <string name="time_unknown">nieznany</string>
+    <string name="until_outage">Do wyłączenia: %1$s</string>
+    <string name="until_power">Do włączenia: %1$s</string>
+    <string name="duration_hours_minutes">%1$d godz. %2$d min</string>
+    <string name="duration_hours">%1$d godz.</string>
+    <string name="duration_minutes">%1$d min</string>
+
+    <!-- Water -->
+    <string name="water_expected">Woda powinna być</string>
+    <string name="water_outage">Tymczasowa przerwa w dostawie wody</string>
+    <string name="water_no_notices">Brak aktualnych komunikatów o przerwach w dostawie wody</string>
+    <string name="water_waiting">Oczekiwanie na nowe dane z wodociągów</string>
+    <string name="water_planned">Zaplanowano przerwę</string>
+    <string name="water_planned_on">Zaplanowano przerwę na %1$s</string>
+    <string name="water_time">Godziny: %1$s–%2$s</string>
+    <string name="water_until">Do %1$s</string>
+    <string name="water_from">Od %1$s, czas przywrócenia nieznany</string>
+    <string name="water_end_unknown">Czas przywrócenia nieznany</string>
+
+    <!-- Notifications -->
+    <string name="operator_naftogaz">Naftogaz Teplo</string>
+    <string name="operator_loe">Lvivoblenergo</string>
+    <string name="reminder_title">Zbliża się wyłączenie prądu</string>
+    <string name="reminder_text">Za %1$d min, początek o %2$s</string>
+    <string name="reminder_text_address">%1$s: za %2$d min, początek o %3$s</string>
+    <string name="reminder_test_address">Adres testowy</string>
+    <string name="reminder_test_time">test</string>
+    <string name="new_schedules_channel">Nowe harmonogramy: %1$s</string>
+    <string name="schedule_changed_title">Uwaga: harmonogram się zmienił</string>
+    <string name="schedule_changed_text">Sprawdź zaktualizowany harmonogram: %1$s</string>
+    <string name="schedule_published_title">Pojawił się nowy harmonogram</string>
+    <string name="schedule_published_text">Opublikowano harmonogram wyłączeń: %1$s</string>
+
+    <!-- Monday first -->
+    <string-array name="weekdays_short">
+        <item>pon.</item>
+        <item>wt.</item>
+        <item>śr.</item>
+        <item>czw.</item>
+        <item>pt.</item>
+        <item>sob.</item>
+        <item>niedz.</item>
+    </string-array>
+</resources>

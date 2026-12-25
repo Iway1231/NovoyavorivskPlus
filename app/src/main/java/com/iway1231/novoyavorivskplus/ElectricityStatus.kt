@@ -7,7 +7,6 @@ import com.google.gson.JsonObject
 import java.time.LocalDate
 import java.time.LocalDateTime
 
-internal const val INCOMPLETE_SCHEDULE_NOTE = "Графік прочитано не повністю, можливі ще відключення"
 /** A reported outage has no end time, so an old report must not keep the card OFF. */
 private const val LOE_ACTIVE_OUTAGE_MAX_AGE_MS = 60 * 60 * 1000L
 private val HOURS = Regex("^\\s*(\\d{1,2}:\\d{2})\\s*-\\s*(\\d{1,2}:\\d{2})\\s*$")
@@ -59,6 +58,7 @@ internal fun outageMinutes(interval: JsonObject): Pair<Int, Int>? {
  * progress makes the card OFF.
  */
 internal fun addressSpecificElectricity(
+    strings: Strings,
     groupSection: JsonObject,
     status: JsonObject?,
     selectedAddress: String,
@@ -71,11 +71,11 @@ internal fun addressSpecificElectricity(
     result.add("details", JsonArray())
     // The answer below comes from the general status, not from this section.
     result.remove("source_available")
-    if (selectedGroup.startsWith(LOE_PREFIX)) return loeElectricity(groupSection, result, now)
+    if (selectedGroup.startsWith(LOE_PREFIX)) return loeElectricity(strings, groupSection, result, now)
     if (status == null) {
         result.addProperty("status", "UNKNOWN")
-        result.addProperty("title", "Не вдалося перевірити відключення")
-        result.addProperty("subtitle", "Адресні дані тимчасово недоступні")
+        result.addProperty("title", strings.get(R.string.outage_check_failed))
+        result.addProperty("subtitle", strings.get(R.string.address_data_unavailable))
         return result
     }
 
@@ -96,21 +96,21 @@ internal fun addressSpecificElectricity(
     when (state) {
         ElectricityState.OFF -> {
             result.addProperty("has_outage", true)
-            result.addProperty("title", "Зараз є відключення")
-            result.addProperty("subtitle", "Для вибраної адреси зараз триває відключення")
+            result.addProperty("title", strings.get(R.string.outage_now))
+            result.addProperty("subtitle", strings.get(R.string.outage_now_address))
         }
         ElectricityState.ON -> {
             result.addProperty("has_outage", false)
-            result.addProperty("title", "Світло має бути")
-            result.addProperty("subtitle", nextOutageText(intervals, now))
+            result.addProperty("title", strings.get(R.string.power_expected))
+            result.addProperty("subtitle", nextOutageText(strings, intervals, now))
         }
         ElectricityState.UNKNOWN -> {
             result.add("has_outage", JsonNull.INSTANCE)
-            result.addProperty("title", "Поточний стан не підтверджено")
+            result.addProperty("title", strings.get(R.string.state_unconfirmed))
             result.addProperty(
                 "subtitle",
-                if (incomplete && status.scheduleDate() == now.toLocalDate()) INCOMPLETE_SCHEDULE_NOTE
-                else "Немає актуального графіка для цієї адреси"
+                if (incomplete && status.scheduleDate() == now.toLocalDate()) strings.get(R.string.schedule_incomplete)
+                else strings.get(R.string.schedule_missing_address)
             )
         }
     }
@@ -119,32 +119,39 @@ internal fun addressSpecificElectricity(
     return result
 }
 
-private fun nextOutageText(intervals: List<JsonObject>, now: LocalDateTime): String {
+private fun nextOutageText(strings: Strings, intervals: List<JsonObject>, now: LocalDateTime): String {
     val next = intervals.filter { (outageMinutes(it)?.first ?: -1) > minuteOf(now) }
         .minByOrNull { outageMinutes(it)!!.first }
-    return if (next != null) "Наступне відключення: ${next.text("from_time")}–${next.text("to_time")}"
-    else "За графіком відключень не заплановано до кінця доби"
+    return if (next != null) strings.get(R.string.next_outage, next.text("from_time").orEmpty(), next.text("to_time").orEmpty())
+    else strings.get(R.string.no_outages_until_midnight)
 }
-
-internal const val NO_LOE_GROUP = "Адреса без групи ГПВ"
 
 /**
  * The group as Lvivoblenergo gives it now, or null when it did not answer. The
  * saved one is missing if the request failed while the address was being added.
  */
-internal fun loeGroupTitle(section: JsonObject?): String? {
-    val groups = section?.get("source")?.takeIf { it.isJsonObject }?.asJsonObject
-        ?.get("loe")?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
-    val gpv = groups.text("gpv") ?: return NO_LOE_GROUP
-    return listOfNotNull("Група ГПВ $gpv", groups.text("gav")?.let { "ГАВ $it" }).joinToString(" · ")
+internal fun loeGroupTitle(strings: Strings, section: JsonObject?): String? {
+    val groups = loeGroups(section) ?: return null
+    val gpv = groups.text("gpv") ?: return strings.get(R.string.group_missing)
+    return strings.get(R.string.group_title, loeGroupLabel(strings, gpv, groups.text("gav")))
 }
+
+/** The hourly (ГПВ) and emergency (ГАВ) outage groups that are known, or an empty text. */
+internal fun loeGroupLabel(strings: Strings, gpv: String?, gav: String?): String = listOfNotNull(
+    gpv?.takeIf { it.isNotBlank() }?.let { strings.get(R.string.group_hourly, it) },
+    gav?.takeIf { it.isNotBlank() }?.let { strings.get(R.string.group_emergency, it) }
+).joinToString(" · ")
+
+private fun loeGroups(section: JsonObject?): JsonObject? =
+    section?.get("source")?.takeIf { it.isJsonObject }?.asJsonObject
+        ?.get("loe")?.takeIf { it.isJsonObject }?.asJsonObject
 
 /**
  * Builds the card of a Lvivoblenergo address from its own section: the general
  * status is published by Naftogaz and says nothing about these addresses.
  * The section may come from the cache, so the state is worked out for [now].
  */
-private fun loeElectricity(section: JsonObject, result: JsonObject, now: LocalDateTime): JsonObject {
+private fun loeElectricity(strings: Strings, section: JsonObject, result: JsonObject, now: LocalDateTime): JsonObject {
     val source = section.get("source")?.takeIf { it.isJsonObject }?.asJsonObject
     val updatedAt = section.text("_cache_updated_at")?.toLongOrNull()
     val isRecent = updatedAt == null ||
@@ -167,28 +174,28 @@ private fun loeElectricity(section: JsonObject, result: JsonObject, now: LocalDa
     when (state) {
         ElectricityState.OFF -> {
             result.addProperty("has_outage", true)
-            result.addProperty("title", "Зараз є відключення")
+            result.addProperty("title", strings.get(R.string.outage_now))
             result.addProperty(
                 "subtitle",
-                if (offBySchedule) "Для вибраної адреси зараз триває відключення"
-                else "Львівобленерго повідомляє про відключення поза графіком"
+                if (offBySchedule) strings.get(R.string.outage_now_address)
+                else strings.get(R.string.outage_unscheduled)
             )
         }
         ElectricityState.ON -> {
             result.addProperty("has_outage", false)
-            result.addProperty("title", "Світло має бути")
-            result.addProperty("subtitle", nextOutageText(intervals, now))
+            result.addProperty("title", strings.get(R.string.power_expected))
+            result.addProperty("subtitle", nextOutageText(strings, intervals, now))
         }
         ElectricityState.UNKNOWN -> {
             result.add("has_outage", JsonNull.INSTANCE)
             val (title, subtitle) = when {
                 section.text("source_available") == "false" ->
-                    "Не вдалося перевірити відключення" to "Дані Львівобленерго тимчасово недоступні"
+                    strings.get(R.string.outage_check_failed) to strings.get(R.string.loe_data_unavailable)
                 source?.text("error") != null ->
-                    "Адресу не знайдено" to "Видаліть адресу та додайте її ще раз"
-                loeGroupTitle(section) == NO_LOE_GROUP ->
-                    "Поточний стан не підтверджено" to "Львівобленерго не вказує для цієї адреси групу погодинних відключень"
-                else -> "Поточний стан не підтверджено" to "Немає актуального графіка для цієї адреси"
+                    strings.get(R.string.address_not_found) to strings.get(R.string.readd_address)
+                loeGroups(section)?.let { it.text("gpv") == null } == true ->
+                    strings.get(R.string.state_unconfirmed) to strings.get(R.string.loe_no_hourly_group)
+                else -> strings.get(R.string.state_unconfirmed) to strings.get(R.string.schedule_missing_address)
             }
             result.addProperty("title", title)
             result.addProperty("subtitle", subtitle)

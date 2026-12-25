@@ -33,7 +33,7 @@ class LoeAddressTest {
             "source":{"operator":"loe","disconnection_task":$task$extra}}"""
     )
     private fun card(section: JsonObject, now: LocalDateTime, status: JsonObject? = null) =
-        addressSpecificElectricity(section, status, address, "loe:2.2", now)
+        addressSpecificElectricity(ukrainian, section, status, address, "loe:2.2", now)
     private fun JsonObject.state() = get("status").asString
 
     @Test fun savedAddressIsSplitIntoApiParameters() {
@@ -119,13 +119,13 @@ class LoeAddressTest {
     }
 
     @Test fun groupComesFromTheAnswer() {
-        assertEquals("Група ГПВ 2.2 · ГАВ 6", loeGroupTitle(section(extra = ""","loe":{"gpv":"2.2","gav":"6"}""")))
-        assertEquals("Група ГПВ 2.2", loeGroupTitle(section(extra = ""","loe":{"gpv":"2.2","gav":null}""")))
-        assertNull(loeGroupTitle(section()))
-        assertNull(loeGroupTitle(null))
+        assertEquals("Група ГПВ 2.2 · ГАВ 6", loeGroupTitle(ukrainian, section(extra = ""","loe":{"gpv":"2.2","gav":"6"}""")))
+        assertEquals("Група ГПВ 2.2", loeGroupTitle(ukrainian, section(extra = ""","loe":{"gpv":"2.2","gav":null}""")))
+        assertNull(loeGroupTitle(ukrainian, section()))
+        assertNull(loeGroupTitle(ukrainian, null))
 
         val withoutGroup = section(status = "UNKNOWN", outages = "[]", extra = ""","loe":{"gpv":null,"gav":"6"}""")
-        assertEquals(NO_LOE_GROUP, loeGroupTitle(withoutGroup))
+        assertEquals("Адреса без групи ГПВ", loeGroupTitle(ukrainian, withoutGroup))
         assertTrue(card(withoutGroup, at(9)).get("subtitle").asString.contains("не вказує"))
     }
 

@@ -16,7 +16,7 @@ class ScheduleSummaryTest {
     private fun schedule(group: String, date: String = "2026-12-25") =
         json("""{"type":"GROUP_SCHEDULE","date":"$date","groups":{"2.1":$group}}""")
     private fun summary(status: JsonObject?) =
-        scheduleSummary(addressSpecificElectricity(home, status, "Новояворівськ, Зелена, буд. 3", "2.1", now), now)
+        scheduleSummary(ukrainian, addressSpecificElectricity(ukrainian, home, status, "Новояворівськ, Зелена, буд. 3", "2.1", now), now)
 
     @Test fun noOutagesIsSaidOnlyWhenTheScheduleSaysSo() {
         val none = "За графіком відключень не заплановано до кінця доби"
@@ -33,14 +33,14 @@ class ScheduleSummaryTest {
     }
 
     @Test fun partlyReadScheduleSaysThereMayBeMore() {
-        assertEquals(INCOMPLETE_SCHEDULE_NOTE, summary(schedule("""{"status":"OFF","incomplete":true,"outages":["08:00-12:00"]}""")))
+        assertEquals("Графік прочитано не повністю, можливі ще відключення", summary(schedule("""{"status":"OFF","incomplete":true,"outages":["08:00-12:00"]}""")))
         assertEquals("До відключення: 3 год", summary(schedule("""{"status":"OFF","incomplete":true,"outages":["18:00-22:00"]}""")))
     }
 
     @Test fun countdownFollowsTheClock() {
-        val section = addressSpecificElectricity(home, schedule("""{"status":"OFF","outages":["14:00-18:00"]}"""), "", "2.1", now)
-        assertEquals("До ввімкнення: 3 год", scheduleSummary(section, now))
-        assertEquals("До ввімкнення: 2 год 59 хв", scheduleSummary(section, now.plusMinutes(1)))
+        val section = addressSpecificElectricity(ukrainian, home, schedule("""{"status":"OFF","outages":["14:00-18:00"]}"""), "", "2.1", now)
+        assertEquals("До ввімкнення: 3 год", scheduleSummary(ukrainian, section, now))
+        assertEquals("До ввімкнення: 2 год 59 хв", scheduleSummary(ukrainian, section, now.plusMinutes(1)))
     }
 
     @Test fun apiAddressIsEncrypted() = assertTrue(ApiClient.BASE_URL.startsWith("https://"))

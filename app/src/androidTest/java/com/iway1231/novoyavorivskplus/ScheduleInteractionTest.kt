@@ -21,7 +21,7 @@ class ScheduleInteractionTest {
     @Test fun offlineAndRecoveryWithLongLabel() {
         val state = mutableStateOf("offline")
         val longName = "Житловий масив Новояворівської територіальної громади група 2.2"
-        compose.setContent {
+        compose.setUkrainianContent {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 Text(longName)
                 Button(onClick = { state.value = "fresh" }) { Text("Повторити") }
@@ -38,7 +38,7 @@ class ScheduleInteractionTest {
 
     @Test fun selectGroupsAndHandleMissingIntervals() {
         val group = mutableStateOf("2.2")
-        compose.setContent {
+        compose.setUkrainianContent {
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 listOf("2.2", "4.1", "6.1", "long", "missing").forEach { id ->
                     Button(onClick = { group.value = id }) { Text("Група $id") }

@@ -17,10 +17,11 @@ import java.time.format.DateTimeFormatter
 class OutageNotificationReceiver : BroadcastReceiver() {
     companion object {
         fun showTest(context: Context) {
+            val strings = context.strings
             val intent = Intent(context, OutageNotificationReceiver::class.java)
                 .putExtra("minutes_before", 10)
-                .putExtra("address", "Тестова адреса")
-                .putExtra("start", "тест")
+                .putExtra("address", strings.get(R.string.reminder_test_address))
+                .putExtra("start", strings.get(R.string.reminder_test_time))
                 .putExtra("notification_id", 900001)
             context.sendBroadcast(intent)
         }
@@ -28,20 +29,22 @@ class OutageNotificationReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val minutes = intent.getIntExtra("minutes_before", 0)
-        val address = intent.getStringExtra("address").orEmpty()
+        // The language may have changed since the reminder was planned.
+        val strings = context.inAppLanguage().strings
+        val address = strings.displayAddress(intent.getStringExtra("address").orEmpty())
         val start = intent.getStringExtra("start").orEmpty()
         val channelId = "outage_notifications"
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
-                NotificationChannel(channelId, "Відключення світла", NotificationManager.IMPORTANCE_HIGH)
+                NotificationChannel(channelId, strings.get(R.string.power_outage), NotificationManager.IMPORTANCE_HIGH)
             )
         }
-        val title = "Наближається відключення світла"
+        val title = strings.get(R.string.reminder_title)
         val text = if (address.isBlank()) {
-            "Через $minutes хв — початок о $start"
+            strings.get(R.string.reminder_text, minutes, start)
         } else {
-            "$address: через $minutes хв — початок о $start"
+            strings.get(R.string.reminder_text_address, address, minutes, start)
         }
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(context, channelId)
@@ -110,7 +113,7 @@ object OutageNotificationScheduler {
         val now = LocalDateTime.now(KYIV_ZONE)
         val cards = loadSavedLocations(preferences).mapNotNull { location ->
             electricitySection(cachedJson(preferences, "cache_home_${homeCacheId(location.groupId, location.address)}"))
-                ?.let { location.nickname to addressSpecificElectricity(it, power, location.address, location.groupId, now) }
+                ?.let { location.nickname to addressSpecificElectricity(context.strings, it, power, location.address, location.groupId, now) }
         }
         val reminders = planReminders(cards, now)
         val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager

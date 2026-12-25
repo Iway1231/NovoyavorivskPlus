@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <!-- Home screen -->
+    <string name="app_name">Novoyavorivsk+</string>
+    <string name="home_tagline">City services at hand</string>
+    <string name="menu">Menu</string>
+    <string name="back">Back</string>
+    <string name="close">Close</string>
+    <string name="save">Save</string>
+    <string name="cancel">Cancel</string>
+    <string name="search">Search</string>
+    <string name="my_addresses">MY ADDRESSES</string>
+    <string name="add_short">+ Add</string>
+    <string name="add_first_address">Add your first address</string>
+    <string name="add_address">Add address</string>
+    <string name="my_address">MY ADDRESS</string>
+    <string name="change_address">Change address</string>
+    <string name="outage_group">OUTAGE GROUP</string>
+    <string name="updating_data">Updating data…</string>
+    <string name="address_name">Address name</string>
+    <string name="address_name_hint">For example: Cottage or My home</string>
+    <string name="retry">Try again</string>
+    <string name="error_no_connection">Cannot reach the server. Check your internet connection</string>
+    <string name="error_load_data">Could not load the data</string>
+    <string name="error_load_groups">Could not load the list of groups</string>
+
+    <!-- Adding an address -->
+    <string name="choose_settlement">Choose a town or village</string>
+    <string name="choose_street">Choose a street</string>
+    <string name="choose_street_or_settlement">Choose an address or a town</string>
+    <string name="choose_building">Choose a building number</string>
+    <string name="add_loe_address">Add a Lvivoblenergo address</string>
+    <string name="settlement_name">Town or village name (in Ukrainian)</string>
+    <string name="settlement_not_found">Town or village not found</string>
+    <string name="settlement_value">Town or village: %1$s</string>
+    <string name="street_or_address">Street or address (in Ukrainian)</string>
+    <string name="address_not_found">Address not found</string>
+    <string name="street_choose_building">%1$s · choose a building</string>
+    <string name="choose_address_again">Choose the address again</string>
+    <string name="building_number">%1$s</string>
+
+    <!-- Outage groups -->
+    <string name="group_title">Group %1$s</string>
+    <string name="group_hourly">%1$s</string>
+    <string name="group_emergency">emergency %1$s</string>
+    <string name="group_unknown">not confirmed yet</string>
+    <string name="group_missing">Address without an hourly outage group</string>
+
+    <!-- Menu and language -->
+    <string name="menu_support">Support the project</string>
+    <string name="menu_about">About the app</string>
+    <string name="menu_contact">Contact me</string>
+    <string name="menu_theme_light">Light theme</string>
+    <string name="menu_theme_dark">Dark theme</string>
+    <string name="menu_language">Language</string>
+    <string name="menu_test_notification">Test notification</string>
+    <string name="menu_refresh">Refresh data</string>
+    <string name="language_system">Same as phone</string>
+    <string name="developer">Developer</string>
+    <string name="developer_name">Ivan-Demian Tuchapets</string>
+    <string name="developer_value">Developer: %1$s</string>
+
+    <!-- About -->
+    <string name="about_purpose">We made this app as a free and handy helper during power outages.</string>
+    <string name="about_accuracy">Actual outages may differ from the planned ones because of the difficult situation in Ukraine’s power system.</string>
+    <string name="about_coverage">The app covers the towns and villages of the Novoyavorivsk community. The schedules come from Naftogaz Teplo and Lvivoblenergo.</string>
+    <string name="about_independence">We are not affiliated with any electricity supplier or producer.</string>
+    <string name="about_slogan">🇺🇦 Together we will win!</string>
+
+    <!-- Service card -->
+    <string name="service">Service</string>
+    <string name="service_electricity">Electricity</string>
+    <string name="service_water">Water supply</string>
+    <string name="no_data">No data</string>
+    <string name="service_available">Service available</string>
+    <string name="service_outage">Planned outage</string>
+    <string name="service_unknown">No current data</string>
+    <string name="pill_on">On</string>
+    <string name="pill_off">Off</string>
+    <string name="state_unconfirmed">Current status not confirmed</string>
+
+    <!-- Electricity -->
+    <string name="power_expected">Power should be on</string>
+    <string name="power_outage">Power outage</string>
+    <string name="outage_now">There is an outage now</string>
+    <string name="outage_now_address">Power is off at this address now</string>
+    <string name="outage_unscheduled">Lvivoblenergo reports an outage outside the schedule</string>
+    <string name="outage_check_failed">Could not check for outages</string>
+    <string name="address_data_unavailable">Address data is temporarily unavailable</string>
+    <string name="loe_data_unavailable">Lvivoblenergo data is temporarily unavailable</string>
+    <string name="readd_address">Remove the address and add it again</string>
+    <string name="loe_no_hourly_group">Lvivoblenergo gives no hourly outage group for this address</string>
+    <string name="next_outage">Next outage: %1$s–%2$s</string>
+    <string name="no_outages_until_midnight">No more outages scheduled today</string>
+
+    <!-- Schedule -->
+    <string name="schedule_title">Outage schedule</string>
+    <string name="schedule_updated">Data updated: %1$s</string>
+    <string name="schedule_missing">No current schedule</string>
+    <string name="schedule_missing_address">No current schedule for this address</string>
+    <string name="schedule_unknown_address">The schedule for this address is unknown</string>
+    <string name="schedule_incomplete">The schedule was only partly read, more outages are possible</string>
+    <string name="schedule_not_published">The schedule is not published yet</string>
+    <string name="schedule_day_not_published">The schedule for this day is not published yet</string>
+    <string name="schedule_day_no_outages">No outages scheduled for this day</string>
+    <string name="schedule_past">This schedule is for a past date</string>
+    <string name="period_unknown">Unknown</string>
+    <string name="time_unknown">unknown</string>
+    <string name="until_outage">Until the outage: %1$s</string>
+    <string name="until_power">Until power is back: %1$s</string>
+    <string name="duration_hours_minutes">%1$d h %2$d min</string>
+    <string name="duration_hours">%1$d h</string>
+    <string name="duration_minutes">%1$d min</string>
+
+    <!-- Water -->
+    <string name="water_expected">Water should be on</string>
+    <string name="water_outage">Water supply temporarily stopped</string>
+    <string name="water_no_notices">There are no current water outage notices</string>
+    <string name="water_waiting">Waiting for new data from the water utility</string>
+    <string name="water_planned">Outage planned</string>
+    <string name="water_planned_on">Outage planned for %1$s</string>
+    <string name="water_time">Time: %1$s–%2$s</string>
+    <string name="water_until">Until %1$s</string>
+    <string name="water_from">From %1$s, end time unknown</string>
+    <string name="water_end_unknown">End time unknown</string>
+
+    <!-- Notifications -->
+    <string name="operator_naftogaz">Naftogaz Teplo</string>
+    <string name="operator_loe">Lvivoblenergo</string>
+    <string name="reminder_title">Power outage coming up</string>
+    <string name="reminder_text">In %1$d min, starts at %2$s</string>
+    <string name="reminder_text_address">%1$s: in %2$d min, starts at %3$s</string>
+    <string name="reminder_test_address">Test address</string>
+    <string name="reminder_test_time">test</string>
+    <string name="new_schedules_channel">New schedules: %1$s</string>
+    <string name="schedule_changed_title">Attention: the schedule has changed</string>
+    <string name="schedule_changed_text">Check the updated schedule: %1$s</string>
+    <string name="schedule_published_title">A new schedule is out</string>
+    <string name="schedule_published_text">Outage schedule published: %1$s</string>
+
+    <!-- Monday first -->
+    <string-array name="weekdays_short">
+        <item>Mon</item>
+        <item>Tue</item>
+        <item>Wed</item>
+        <item>Thu</item>
+        <item>Fri</item>
+        <item>Sat</item>
+        <item>Sun</item>
+    </string-array>
+</resources>

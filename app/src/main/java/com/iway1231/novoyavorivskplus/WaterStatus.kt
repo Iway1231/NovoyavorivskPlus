@@ -25,6 +25,7 @@ internal fun isAddressInLocation(address: String, location: String): Boolean {
 }
 
 internal fun waterSectionFromStatus(
+    strings: Strings,
     status: JsonObject?,
     selectedAddress: String = "",
     now: LocalDateTime = LocalDateTime.now(ZoneId.of("Europe/Kyiv"))
@@ -37,9 +38,9 @@ internal fun waterSectionFromStatus(
     val date = status.get("date")?.takeUnless { it.isJsonNull }?.asString
     val from = status.get("from_time")?.takeUnless { it.isJsonNull }?.asString
     val to = status.get("to_time")?.takeUnless { it.isJsonNull }?.asString
-    val message = status.get("message")?.takeUnless { it.isJsonNull }?.asString
-        ?: "Тимчасове припинення водопостачання"
-    val locations = locationValues.joinToString(", ")
+    val message = status.get("message")?.takeUnless { it.isJsonNull }?.asString?.let(strings::apiText)
+        ?: strings.get(R.string.water_outage)
+    val locations = locationValues.joinToString(", ") { strings.displayAddress(it) }
     val type = status.get("type")?.takeUnless { it.isJsonNull }?.asString.orEmpty()
     val explicitHasOutage = status.get("has_outage")?.takeUnless { it.isJsonNull }?.asBoolean
     val start = intervalMinuteValue(from)
@@ -61,29 +62,31 @@ internal fun waterSectionFromStatus(
     }
     return JsonObject().apply {
         addProperty("id", "water")
-        addProperty("label", "Водопостачання")
+        addProperty("label", strings.get(R.string.service_water))
         addProperty("status", resolvedStatus)
         // No notice of an outage is a promise, not a measured state.
-        addProperty("title", if (resolvedStatus == "ON") "Вода має бути" else message)
+        addProperty("title", if (resolvedStatus == "ON") strings.get(R.string.water_expected) else message)
         addProperty("subtitle", if (resolvedStatus == "ON" && !isOutageNotice) message else buildString {
             if (resolvedStatus == "ON") {
-                append("Заплановано відключення")
-                if (day != null && !isToday) append(" на ${day.format(DateTimeFormatter.ofPattern("dd.MM"))}")
+                append(
+                    if (day != null && !isToday) strings.get(R.string.water_planned_on, day.format(DateTimeFormatter.ofPattern("dd.MM")))
+                    else strings.get(R.string.water_planned)
+                )
                 if (locations.isNotBlank()) append(": ")
             }
             if (locations.isNotBlank()) append(locations)
             val time = when {
-                from != null && to != null -> "Час: $from–$to"
-                to != null -> "До $to"
-                from != null -> "З $from, час відновлення невідомий"
-                active -> "Час відновлення невідомий"
+                from != null && to != null -> strings.get(R.string.water_time, from, to)
+                to != null -> strings.get(R.string.water_until, to)
+                from != null -> strings.get(R.string.water_from, from)
+                active -> strings.get(R.string.water_end_unknown)
                 else -> null
             }
             if (time != null) {
                 if (isNotEmpty()) append(" • ")
                 append(time)
             }
-            if (isEmpty()) append("Поточний стан не підтверджено")
+            if (isEmpty()) append(strings.get(R.string.state_unconfirmed))
         })
         if (date == null) add("date", com.google.gson.JsonNull.INSTANCE) else addProperty("date", date)
         add("intervals", JsonArray().apply {
@@ -103,8 +106,8 @@ internal fun waterSectionFromStatus(
     }
 }
 
-internal fun mergeWaterSection(home: JsonObject, waterStatus: JsonObject?, selectedAddress: String = ""): JsonObject {
-    val water = waterSectionFromStatus(waterStatus, selectedAddress)
+internal fun mergeWaterSection(strings: Strings, home: JsonObject, waterStatus: JsonObject?, selectedAddress: String = ""): JsonObject {
+    val water = waterSectionFromStatus(strings, waterStatus, selectedAddress)
     val sections = home.getAsJsonArray("sections") ?: JsonArray().also { home.add("sections", it) }
     val index = sections.indexOfFirst { it.isJsonObject && it.asJsonObject.get("id")?.asString == "water" }
     if (water == null) {

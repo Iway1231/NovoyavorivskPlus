@@ -1,6 +1,7 @@
 package com.iway1231.novoyavorivskplus
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -9,6 +10,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.annotation.StringRes
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -34,6 +36,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.animation.core.animateFloatAsState
@@ -52,6 +56,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Divider
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.MaterialTheme.colorScheme
@@ -60,8 +65,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.Modifier
@@ -72,6 +79,8 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringArrayResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextAlign
@@ -89,6 +98,7 @@ import com.iway1231.novoyavorivskplus.ui.theme.НовояворівськTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
+import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.Duration
@@ -100,6 +110,11 @@ import java.util.Locale
 private const val DEFAULT_DARK_THEME = true
 
 class MainActivity : ComponentActivity() {
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase)
+        applyOverrideConfiguration(languageConfiguration(newBase))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val preferences = getSharedPreferences("settings", MODE_PRIVATE)
@@ -127,6 +142,9 @@ class MainActivity : ComponentActivity() {
                     HomeScreen(darkTheme = darkTheme, onToggleTheme = {
                         darkTheme = !darkTheme
                         preferences.edit().putBoolean("dark_theme", darkTheme).putBoolean("dark_theme_user_set", true).apply()
+                    }, onSelectLanguage = { language ->
+                        saveLanguage(preferences, language)
+                        recreate()
                     })
                 }
             }
@@ -150,22 +168,22 @@ class MainActivity : ComponentActivity() {
 }
 
 /** What the list says when no outage is ahead: no known hours do not mean no outages. */
-private fun noOutagesAheadText(section: JsonObject): String {
+private fun noOutagesAheadText(strings: Strings, section: JsonObject): String {
     val incomplete = section.get("incomplete")?.takeIf { it.isJsonPrimitive }?.asBoolean == true
     val status = section.get("status")?.takeIf { it.isJsonPrimitive }?.asString
     return when {
-        status == "OFF" -> "Зараз є відключення"
-        incomplete -> INCOMPLETE_SCHEDULE_NOTE
-        status == "ON" -> "За графіком відключень не заплановано до кінця доби"
-        else -> "Немає актуального графіка"
+        status == "OFF" -> strings.get(R.string.outage_now)
+        incomplete -> strings.get(R.string.schedule_incomplete)
+        status == "ON" -> strings.get(R.string.no_outages_until_midnight)
+        else -> strings.get(R.string.schedule_missing)
     }
 }
 
-internal fun scheduleSummary(section: JsonObject?, now: LocalDateTime = LocalDateTime.now(KYIV_ZONE)): String {
+internal fun scheduleSummary(strings: Strings, section: JsonObject?, now: LocalDateTime = LocalDateTime.now(KYIV_ZONE)): String {
     if (section == null) return ""
-    if (section.get("source_available")?.takeUnless { it.isJsonNull }?.asBoolean == false) return "Немає актуального графіка"
+    if (section.get("source_available")?.takeUnless { it.isJsonNull }?.asBoolean == false) return strings.get(R.string.schedule_missing)
     val date = section.get("date")?.takeUnless { it.isJsonNull }?.asString?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-        ?: return "Графік ще не опубліковано"
+        ?: return strings.get(R.string.schedule_not_published)
     val intervals = section.get("intervals")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { element ->
         if (!element.isJsonObject) return@mapNotNull null
         val item = element.asJsonObject
@@ -174,39 +192,44 @@ internal fun scheduleSummary(section: JsonObject?, now: LocalDateTime = LocalDat
         val status = item.get("status")?.takeUnless { it.isJsonNull }?.asString
         if (status == "ON" || end <= start) null else start to end
     }?.sortedBy { it.first }.orEmpty()
-    if (intervals.isEmpty()) return noOutagesAheadText(section)
+    if (intervals.isEmpty()) return noOutagesAheadText(strings, section)
     if (date.isAfter(now.toLocalDate())) {
         val next = intervals.first()
         val nextDateTime = date.atStartOfDay().plusMinutes(next.first.toLong())
         val minutesUntil = Duration.between(now, nextDateTime).toMinutes().toInt()
-        return "До відключення: ${formatCountdown(minutesUntil)}"
+        return strings.get(R.string.until_outage, formatCountdown(strings, minutesUntil))
     }
-    if (date.isBefore(now.toLocalDate())) return "Графік за цю дату вже минув"
+    if (date.isBefore(now.toLocalDate())) return strings.get(R.string.schedule_past)
     val minuteNow = now.hour * 60 + now.minute
     val current = intervals.firstOrNull { minuteNow in it.first until it.second }
     val next = current ?: intervals.firstOrNull { it.first > minuteNow }
-    if (current != null) return "До ввімкнення: ${formatCountdown(current.second - minuteNow)}"
-    if (next != null) return "До відключення: ${formatCountdown(next.first - minuteNow)}"
-    return noOutagesAheadText(section)
+    if (current != null) return strings.get(R.string.until_power, formatCountdown(strings, current.second - minuteNow))
+    if (next != null) return strings.get(R.string.until_outage, formatCountdown(strings, next.first - minuteNow))
+    return noOutagesAheadText(strings, section)
 }
 
-private fun formatCountdown(minutes: Int): String {
+private fun formatCountdown(strings: Strings, minutes: Int): String {
     val safe = minutes.coerceAtLeast(0)
     val hours = safe / 60
     val mins = safe % 60
     return when {
-        hours > 0 && mins > 0 -> "$hours год $mins хв"
-        hours > 0 -> "$hours год"
-        else -> "$mins хв"
+        hours > 0 && mins > 0 -> strings.get(R.string.duration_hours_minutes, hours, mins)
+        hours > 0 -> strings.get(R.string.duration_hours, hours)
+        else -> strings.get(R.string.duration_minutes, mins)
     }
 }
+
+/** Says what the user can do; the technical message is in English and names the server. */
+private fun loadErrorText(strings: Strings, error: Exception, @StringRes fallback: Int): String =
+    strings.get(if (error is IOException) R.string.error_no_connection else fallback)
 
 private const val CACHE_REFRESH_MS = 10 * 60 * 1000L
 private const val LINKEDIN_URL = "https://www.linkedin.com/in/ivan-demian-tuchapets-633083158/?isSelfProfile=true"
 
 @Composable
-internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.iway1231.novoyavorivskplus.api.PowerApi = ApiClient.api, preferencesName: String = "settings", scheduleNotifications: Boolean = true) {
+internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.iway1231.novoyavorivskplus.api.PowerApi = ApiClient.api, preferencesName: String = "settings", scheduleNotifications: Boolean = true, onSelectLanguage: (AppLanguage?) -> Unit = {}) {
     val context = LocalContext.current
+    val strings = context.strings
     val preferences = remember { context.getSharedPreferences(preferencesName, android.content.Context.MODE_PRIVATE) }
     var savedLocations by remember { mutableStateOf(loadSavedLocations(preferences)) }
     var selectedGroup by remember { mutableStateOf(savedLocations.firstOrNull()?.groupId ?: preferences.getString("naftogaz_group", "2.1") ?: "2.1") }
@@ -219,7 +242,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
     var error by remember { mutableStateOf<String?>(null) }
     var expanded by remember { mutableStateOf(false) }
     var addressDialogOpen by remember { mutableStateOf(false) }
-    var menuOpen by remember { mutableStateOf(false) }
+    var menuOpen by rememberSaveable { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
     var loeDialogOpen by remember { mutableStateOf(false) }
     var selectedAddress by remember { mutableStateOf(savedLocations.firstOrNull()?.address ?: preferences.getString("selected_address", "") ?: "") }
@@ -248,7 +271,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
         cachedJson(preferences, "cache_power")?.let { powerStatus = it }
         cachedJson(preferences, "cache_water")?.let { cachedWater ->
             waterStatus = cachedWater
-            home?.let { mergeWaterSection(it, cachedWater, address) }
+            home?.let { mergeWaterSection(strings, it, cachedWater, address) }
         }
         loadingHome = home == null
         val cachedHomeTime = preferences.getLong("cache_home_time_$cacheId", 0L)
@@ -272,7 +295,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                         .putLong("cache_water_time", System.currentTimeMillis()).apply()
                 }
             }
-            mergeWaterSection(freshHome, waterStatus, address)
+            mergeWaterSection(strings, freshHome, waterStatus, address)
             val updatedAt = System.currentTimeMillis()
             electricitySection(freshHome)?.let { section ->
                 if (group.startsWith(LOE_PREFIX)) keepKnownLoeSchedule(section, electricitySection(home))
@@ -288,7 +311,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
             loadingHome = false
             throw e
         } catch (e: Exception) {
-            error = e.message ?: "Не вдалося завантажити дані"
+            error = loadErrorText(strings, e, R.string.error_load_data)
         }
         val cachedPowerTime = preferences.getLong("cache_power_time", 0L)
         val powerCacheIsFresh = !forceRefresh && cachedPowerTime > 0L &&
@@ -325,7 +348,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                 preferences.edit().putString("naftogaz_group", selectedGroup).apply()
             }
         } catch (e: Exception) {
-            error = "Не вдалося завантажити список груп: ${e.message ?: "перевірте з’єднання"}"
+            error = loadErrorText(strings, e, R.string.error_load_groups)
         } finally {
             loadingGroups = false
         }
@@ -372,6 +395,8 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
         if (menuOpen) {
             MenuScreen(
                 darkTheme = darkTheme,
+                language = chosenLanguage(preferences),
+                onSelectLanguage = onSelectLanguage,
                 onBack = { menuOpen = false },
                 onSupport = { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://send.monobank.ua/jar/8bNZg1fE7A"))) } },
                 onAbout = { menuOpen = false; aboutOpen = true },
@@ -394,14 +419,15 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column {
-                Text("Новояворівськ+", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                Text("Сервіси міста поруч", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text(stringResource(R.string.home_tagline), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                 Box(Modifier.size(56.dp).clickable { addressDialogOpen = true }, contentAlignment = Alignment.Center) {
                     Text("+", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
                 }
-                Box(Modifier.size(56.dp).semantics { contentDescription = "Меню" }.clickable { menuOpen = true }, contentAlignment = Alignment.Center) {
+                val menuLabel = stringResource(R.string.menu)
+                Box(Modifier.size(56.dp).semantics { contentDescription = menuLabel }.clickable { menuOpen = true }, contentAlignment = Alignment.Center) {
                     Text("☰", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
                 }
             }
@@ -413,14 +439,14 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(20.dp)) {
                 Column(Modifier.fillMaxWidth().padding(18.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("МОЇ АДРЕСИ", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
-                        Text("+ Додати", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { addressDialogOpen = true })
+                        Text(stringResource(R.string.my_addresses), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.add_short), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { addressDialogOpen = true })
                     }
                     Spacer(Modifier.height(10.dp))
                     savedLocations.forEach { location ->
                         val locationHome = cachedJson(preferences, "cache_home_${homeCacheId(location.groupId, location.address)}")
                         val locationSection = electricitySection(locationHome)?.let {
-                            addressSpecificElectricity(it, powerStatus, location.address, location.groupId, now)
+                            addressSpecificElectricity(strings, it, powerStatus, location.address, location.groupId, now)
                         }
                         Row(Modifier.fillMaxWidth().clickable {
                             selectedGroup = location.groupId
@@ -432,9 +458,9 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                             Text(if (location.address == selectedAddress) "●" else "○", color = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.padding(horizontal = 5.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(location.nickname, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                                Text(location.address, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
-                                val summary = scheduleSummary(locationSection, now)
+                                Text(location.displayName(strings), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                Text(strings.displayAddress(location.address), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                                val summary = scheduleSummary(strings, locationSection, now)
                                 if (summary.isNotBlank()) Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                             }
                             Text("✎", color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable {
@@ -466,29 +492,29 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                         Text("+", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     Spacer(Modifier.height(18.dp))
-                    Text("Додайте першу адресу", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                    Text(stringResource(R.string.add_first_address), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
                     Spacer(Modifier.height(14.dp))
-                    Button(onClick = { addressDialogOpen = true }) { Text("Додати адресу") }
+                    Button(onClick = { addressDialogOpen = true }) { Text(stringResource(R.string.add_address)) }
                 }
             }
         }
         if (showDetails && savedLocations.isNotEmpty()) {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(20.dp)) {
                 Column(Modifier.fillMaxWidth().padding(18.dp)) {
-                    Text("МОЯ АДРЕСА", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.my_address), style = MaterialTheme.typography.labelMedium)
                     Spacer(Modifier.height(8.dp))
-                    Text(selectedAddress, style = MaterialTheme.typography.titleMedium)
+                    Text(strings.displayAddress(selectedAddress), style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(10.dp))
-                    Button(onClick = { addressDialogOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Змінити адресу") }
+                    Button(onClick = { addressDialogOpen = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.change_address)) }
                 }
             }
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(20.dp)) {
                 Column(Modifier.fillMaxWidth().padding(18.dp)) {
                     Column(Modifier.fillMaxWidth().clickable { expanded = !expanded }) {
-                        Text("ГРУПА ВІДКЛЮЧЕНЬ", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.outage_group), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(8.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Група ${displayGroup(selectedGroup)}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.group_title, displayGroup(strings, selectedGroup)), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Text(if (expanded) "▲" else "⌄", color = MaterialTheme.colorScheme.primary)
                         }
                     }
@@ -517,7 +543,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
             }
         }
         error?.let { message -> LoadErrorCard(message) { scope.launch { loadHome(selectedGroup, forceRefresh = true) } } }
-        if (loadingHome && home != null) Text("Оновлюємо дані…", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+        if (loadingHome && home != null) Text(stringResource(R.string.updating_data), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
     }
 
@@ -563,14 +589,14 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
     editingLocation?.let { location ->
         AlertDialog(
             onDismissRequest = { editingLocation = null },
-            title = { Text("Назва адреси") },
+            title = { Text(stringResource(R.string.address_name)) },
             text = {
                 OutlinedTextField(
                     value = nicknameDraft,
                     onValueChange = { nicknameDraft = it },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Наприклад: Дача або Мій дім") }
+                    label = { Text(stringResource(R.string.address_name_hint)) }
                 )
             },
             confirmButton = {
@@ -582,10 +608,10 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                     saveLocations(preferences, savedLocations)
                     if (scheduleNotifications) OutageNotificationScheduler.rescheduleAll(context, preferences)
                     editingLocation = null
-                }) { Text("Зберегти") }
+                }) { Text(stringResource(R.string.save)) }
             },
             dismissButton = {
-                Button(onClick = { editingLocation = null }) { Text("Скасувати") }
+                Button(onClick = { editingLocation = null }) { Text(stringResource(R.string.cancel)) }
             }
         )
     }
@@ -595,6 +621,7 @@ private fun LoeAddressDialog(
     onDismiss: () -> Unit,
     onAddressSelected: (String, String, String) -> Unit
 ) {
+    val strings = LocalContext.current.strings
     var step by remember { mutableStateOf(0) }
     var cities by remember { mutableStateOf<List<String>>(emptyList()) }
     var streets by remember { mutableStateOf<List<String>>(emptyList()) }
@@ -625,11 +652,11 @@ private fun LoeAddressDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (step == 0) "Оберіть населений пункт" else if (step == 1) "Оберіть вулицю" else "Оберіть номер будинку") },
+        title = { Text(if (step == 0) stringResource(R.string.choose_settlement) else if (step == 1) stringResource(R.string.choose_street) else stringResource(R.string.choose_building)) },
         text = {
             Column {
                 if (loading) CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
-                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Пошук") })
+                OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.search)) })
                 Spacer(Modifier.height(8.dp))
                 when (step) {
                     0 -> LazyColumn(Modifier.height(340.dp)) {
@@ -655,12 +682,7 @@ private fun LoeAddressDialog(
                                         ?: result?.get("queue")?.takeUnless { it.isJsonNull }?.asString
                                         ?: gpv
                                         ?: "unknown"
-                                    val groupLabel = when {
-                                        !gpv.isNullOrBlank() && !gav.isNullOrBlank() -> "ГПВ $gpv · ГАВ $gav"
-                                        !gpv.isNullOrBlank() -> "ГПВ $gpv"
-                                        !gav.isNullOrBlank() -> "ГАВ $gav"
-                                        else -> group
-                                    }
+                                    val groupLabel = loeGroupLabel(strings, gpv, gav).ifEmpty { group }
                                     onAddressSelected(group, loeAddressText(city, street, item), groupLabel)
                                 }
                             }, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) { Text(item) }
@@ -676,7 +698,7 @@ private fun LoeAddressDialog(
                     1 -> { city = ""; step = 0; query = "" }
                     else -> { street = ""; buildings = emptyList(); step = 1; query = "" }
                 }
-            }) { Text(if (step == 0) "Закрити" else "Назад") }
+            }) { Text(if (step == 0) stringResource(R.string.close) else stringResource(R.string.back)) }
         }
     )
 }
@@ -684,6 +706,8 @@ private fun LoeAddressDialog(
 @Composable
 private fun MenuScreen(
     darkTheme: Boolean,
+    language: AppLanguage?,
+    onSelectLanguage: (AppLanguage?) -> Unit,
     onBack: () -> Unit,
     onSupport: () -> Unit,
     onAbout: () -> Unit,
@@ -694,29 +718,37 @@ private fun MenuScreen(
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
+    var languageDialogOpen by remember { mutableStateOf(false) }
+    if (languageDialogOpen) {
+        LanguageDialog(language, onDismiss = { languageDialogOpen = false }, onSelect = {
+            languageDialogOpen = false
+            if (it != language) onSelectLanguage(it)
+        })
+    }
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         Row(
             Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             BackArrowButton(onBack, Modifier.padding(end = 18.dp))
-            Text("Меню", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+            Text(stringResource(R.string.menu), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
         }
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            MenuActionCard(MenuIconType.SUPPORT, "Підтримати проєкт", MaterialTheme.colorScheme.primary, onSupport)
-            MenuActionCard(MenuIconType.ABOUT, "Про застосунок", MaterialTheme.colorScheme.onSurfaceVariant, onAbout)
-            MenuActionCard(MenuIconType.CONTACT, "Зв'язатися зі мною", MaterialTheme.colorScheme.onSurfaceVariant, onContact)
-            MenuActionCard(MenuIconType.THEME, if (darkTheme) "Світла тема" else "Темна тема", MaterialTheme.colorScheme.primary, onToggleTheme, darkTheme)
-            MenuActionCard(MenuIconType.TEST, "Тестове сповіщення", MaterialTheme.colorScheme.onSurfaceVariant, onTestNotification)
-            MenuActionCard(MenuIconType.REFRESH, "Оновити дані", MaterialTheme.colorScheme.onSurfaceVariant, onRefresh)
+            MenuActionCard(MenuIconType.SUPPORT, stringResource(R.string.menu_support), MaterialTheme.colorScheme.primary, onSupport)
+            MenuActionCard(MenuIconType.ABOUT, stringResource(R.string.menu_about), MaterialTheme.colorScheme.onSurfaceVariant, onAbout)
+            MenuActionCard(MenuIconType.CONTACT, stringResource(R.string.menu_contact), MaterialTheme.colorScheme.onSurfaceVariant, onContact)
+            MenuActionCard(MenuIconType.THEME, if (darkTheme) stringResource(R.string.menu_theme_light) else stringResource(R.string.menu_theme_dark), MaterialTheme.colorScheme.primary, onToggleTheme, darkTheme)
+            MenuActionCard(MenuIconType.LANGUAGE, stringResource(R.string.menu_language), MaterialTheme.colorScheme.onSurfaceVariant, { languageDialogOpen = true })
+            MenuActionCard(MenuIconType.TEST, stringResource(R.string.menu_test_notification), MaterialTheme.colorScheme.onSurfaceVariant, onTestNotification)
+            MenuActionCard(MenuIconType.REFRESH, stringResource(R.string.menu_refresh), MaterialTheme.colorScheme.onSurfaceVariant, onRefresh)
             Spacer(Modifier.height(4.dp))
-            Text("Розробник", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(stringResource(R.string.developer), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
-                "Іван-Дем'ян Тучапець",
+                stringResource(R.string.developer_name),
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurface,
                 textDecoration = TextDecoration.Underline,
@@ -728,8 +760,34 @@ private fun MenuScreen(
     }
 }
 @Composable
+private fun LanguageDialog(selected: AppLanguage?, onDismiss: () -> Unit, onSelect: (AppLanguage?) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.menu_language)) },
+        text = {
+            Column(Modifier.selectableGroup()) {
+                (listOf(null) + AppLanguage.entries).forEach { language ->
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .selectable(selected = language == selected, role = Role.RadioButton, onClick = { onSelect(language) })
+                            .padding(vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = language == selected, onClick = null)
+                        Spacer(Modifier.width(12.dp))
+                        Text(language?.nativeName ?: stringResource(R.string.language_system), style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            }
+        },
+        confirmButton = { Button(onClick = onDismiss) { Text(stringResource(R.string.close)) } }
+    )
+}
+
+@Composable
 private fun BackArrowButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(modifier = modifier.size(48.dp).semantics { contentDescription = "Назад" }.clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    val backLabel = stringResource(R.string.back)
+    Box(modifier = modifier.size(48.dp).semantics { contentDescription = backLabel }.clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         val arrowColor = MaterialTheme.colorScheme.onSurface
         Canvas(Modifier.size(22.dp)) {
             val stroke = 2.dp.toPx()
@@ -741,7 +799,7 @@ private fun BackArrowButton(onClick: () -> Unit, modifier: Modifier = Modifier) 
         }
     }
 }
-private enum class MenuIconType { SUPPORT, ABOUT, CONTACT, THEME, TEST, REFRESH }
+private enum class MenuIconType { SUPPORT, ABOUT, CONTACT, THEME, LANGUAGE, TEST, REFRESH }
 
 @Composable
 private fun MenuActionCard(
@@ -846,6 +904,13 @@ private fun MenuIcon(type: MenuIconType, color: Color, darkTheme: Boolean) {
                     }
                 }
             }
+            MenuIconType.LANGUAGE -> {
+                val radius = size.minDimension * .38f
+                val outline = androidx.compose.ui.graphics.drawscope.Stroke(stroke)
+                drawCircle(color, radius, center, style = outline)
+                drawOval(color, Offset(center.x - radius * .45f, center.y - radius), androidx.compose.ui.geometry.Size(radius * .9f, radius * 2f), style = outline)
+                drawLine(color, Offset(center.x - radius, center.y), Offset(center.x + radius, center.y), stroke)
+            }
             MenuIconType.TEST -> {
                 drawArc(color, startAngle = 144f, sweepAngle = 252f, useCenter = false, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
                 drawLine(color, Offset(size.width * .24f, size.height * .36f), Offset(size.width * .32f, size.height * .25f), stroke, StrokeCap.Round)
@@ -874,25 +939,25 @@ private fun AboutScreen(onBack: () -> Unit) {
             Text("↥", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(62.dp))
-        Text("Про застосунок", style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+        Text(stringResource(R.string.menu_about), style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(28.dp))
         Text(
-            "Ми створили цей застосунок як безкоштовного та зручного помічника під час відключень електроенергії.",
+            stringResource(R.string.about_purpose),
             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface
         )
         Spacer(Modifier.height(24.dp))
         Text(
-            "Планові відключення можуть відрізнятися від фактичних через складну ситуацію в енергосистемі України.",
+            stringResource(R.string.about_accuracy),
             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface
         )
         Spacer(Modifier.height(24.dp))
-        Text("Застосунок підтримує населені пункти Новояворівської територіальної громади. Графіки нам надають Нафтогаз Тепло та Львівобленерго.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        Text(stringResource(R.string.about_coverage), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(24.dp))
-        Text("Ми не пов’язані з жодним постачальником або виробником електроенергії.", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        Text(stringResource(R.string.about_independence), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(28.dp))
-        Text("🇺🇦 Разом переможемо!", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+        Text(stringResource(R.string.about_slogan), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(28.dp))
-        Text("Розробник: Іван-Демян Тучапець", style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.clickable { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.linkedin.com/in/ivan-demian-tuchapets-633083158/?isSelfProfile=true"))) } })
+        Text(stringResource(R.string.developer_value, stringResource(R.string.developer_name)), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.clickable { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.linkedin.com/in/ivan-demian-tuchapets-633083158/?isSelfProfile=true"))) } })
     }
 }
 @Composable
@@ -901,7 +966,7 @@ private fun LoadErrorCard(message: String, onRetry: () -> Unit) {
         Column(Modifier.padding(16.dp)) {
             Text(message, color = Color(0xFF9F3028), style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(8.dp))
-            Text("Спробувати ще раз", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
+            Text(stringResource(R.string.retry), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clickable(onClick = onRetry))
         }
     }
@@ -920,6 +985,7 @@ private fun LocationDetailsScreen(
         cacheUpdatedAt: Long?,
     onBack: () -> Unit
 ) {
+    val strings = LocalContext.current.strings
     BackHandler(onBack = onBack)
     Box(Modifier.fillMaxSize()) {
     Column(
@@ -927,14 +993,14 @@ private fun LocationDetailsScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Column(Modifier.padding(horizontal = 8.dp)) {
-            Text(location.nickname, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-            Text(location.address, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(location.displayName(strings), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Text(strings.displayAddress(location.address), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(20.dp)) {
             Column(Modifier.fillMaxWidth().padding(18.dp)) {
-                Text("ГРУПА ВІДКЛЮЧЕНЬ", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
+                Text(stringResource(R.string.outage_group), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
                 Spacer(Modifier.height(6.dp))
-                Text(loeGroupTitle(electricitySection(home)).takeIf { location.isLoe } ?: "Група ${displayGroup(location.groupLabel)}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text(loeGroupTitle(strings, electricitySection(home)).takeIf { location.isLoe } ?: stringResource(R.string.group_title, displayGroup(strings, location.groupLabel)), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             }
         }
         if (loading && home == null) {
@@ -943,7 +1009,7 @@ private fun LocationDetailsScreen(
         home?.getAsJsonArray("sections")?.forEach { element ->
             val source = element.asJsonObject
             val section = if (source.get("id")?.asString == "electricity") {
-                addressSpecificElectricity(source, powerStatus, location.address, location.groupId, now).also {
+                addressSpecificElectricity(strings, source, powerStatus, location.address, location.groupId, now).also {
                     cacheUpdatedAt?.let { timestamp -> it.addProperty("_cache_updated_at", timestamp) }
                 }
             } else source
@@ -954,6 +1020,10 @@ private fun LocationDetailsScreen(
         BackArrowButton(onBack, Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 12.dp, top = 8.dp))
     }
 }
+/** An address without a name of its own is named by the address itself. */
+private fun SavedLocation.displayName(strings: Strings): String =
+    if (nickname == address) strings.displayAddress(address) else nickname
+
 private val buildingComparator = compareBy<String> { value ->
     value.trim().takeWhile { it.isDigit() }.toIntOrNull() ?: Int.MAX_VALUE
 }.thenBy { it.trim().lowercase(Locale.ROOT) }
@@ -1084,20 +1154,20 @@ private fun AddressSelectionDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(when (step) {
-                0 -> "Оберіть населений пункт"
-                1 -> "Оберіть адресу або населений пункт"
-                else -> "Оберіть номер будинку"
+                0 -> stringResource(R.string.choose_settlement)
+                1 -> stringResource(R.string.choose_street_or_settlement)
+                else -> stringResource(R.string.choose_building)
             })
         },
         text = {
             Column {
                 when (step) {
                     0 -> {
-                        Button(onClick = onLoeRequest, modifier = Modifier.fillMaxWidth()) { Text("Додати адресу Львівобленерго") }
+                        Button(onClick = onLoeRequest, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.add_loe_address)) }
                         Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(value = placeQuery, onValueChange = { placeQuery = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Назва населеного пункту") })
+                        OutlinedTextField(value = placeQuery, onValueChange = { placeQuery = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.settlement_name)) })
                         Spacer(Modifier.height(8.dp))
-                        if (filteredPlaces.isEmpty()) Text("Населений пункт не знайдено", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (filteredPlaces.isEmpty()) Text(stringResource(R.string.settlement_not_found), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         else LazyColumn(modifier = Modifier.height(340.dp)) {
                             items(filteredPlaces) { place ->
                                 Button(onClick = {
@@ -1117,11 +1187,11 @@ private fun AddressSelectionDialog(
                         }
                     }
                     1 -> {
-                        Text("Населений пункт: ${currentPlace ?: ""}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(R.string.settlement_value, currentPlace ?: ""), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(8.dp))
-                        OutlinedTextField(value = streetQuery, onValueChange = { streetQuery = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text("Вулиця або адреса") })
+                        OutlinedTextField(value = streetQuery, onValueChange = { streetQuery = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.street_or_address)) })
                         Spacer(Modifier.height(8.dp))
-                        if (filteredStreets.isEmpty()) Text("Адресу не знайдено", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (filteredStreets.isEmpty()) Text(stringResource(R.string.address_not_found), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         else LazyColumn(modifier = Modifier.height(340.dp)) {
                             items(filteredStreets, key = { "${it.groupId}|${it.label}|${it.buildings.joinToString()}" }) { choice ->
                                 val street = choice.label.substringAfter(", ", choice.label)
@@ -1129,7 +1199,8 @@ private fun AddressSelectionDialog(
                                     if (choice.buildings.isEmpty()) onAddressSelected(choice.groupId, choice.streetLabel)
                                     else { selectedChoice = choice; step = 2 }
                                 }, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
-                                    Text(displayStreetName(street) + if (choice.buildings.isNotEmpty()) " · оберіть будинок" else "")
+                                    val streetName = displayStreetName(street)
+                                    Text(if (choice.buildings.isEmpty()) streetName else stringResource(R.string.street_choose_building, streetName))
                                 }
                             }
                         }
@@ -1138,7 +1209,7 @@ private fun AddressSelectionDialog(
                         Text(selectedChoice?.streetLabel ?: "", color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Spacer(Modifier.height(10.dp))
                         val choice = selectedChoice
-                        if (choice == null) Text("Оберіть адресу ще раз")
+                        if (choice == null) Text(stringResource(R.string.choose_address_again))
                         else choice.buildings.chunked(3).forEach { row ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 row.forEach { building ->
@@ -1154,8 +1225,8 @@ private fun AddressSelectionDialog(
         },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
-                if (step > 0) Button(onClick = { step -= 1 }) { Text("Назад") }
-                Button(onClick = onDismiss) { Text("Закрити") }
+                if (step > 0) Button(onClick = { step -= 1 }) { Text(stringResource(R.string.back)) }
+                Button(onClick = onDismiss) { Text(stringResource(R.string.close)) }
             }
         }
     )
@@ -1169,8 +1240,12 @@ internal fun normalizeAddress(value: String): String = value
 @Composable
 internal fun ServiceCard(section: JsonObject, darkTheme: Boolean, today: LocalDate = LocalDate.now(KYIV_ZONE)) {
     val id = section.get("id")?.asString.orEmpty()
-    val label = section.get("label")?.asString ?: "Послуга"
-    val title = section.get("title")?.asString ?: "Немає даних"
+    val label = when (id) {
+        "electricity" -> stringResource(R.string.service_electricity)
+        "water" -> stringResource(R.string.service_water)
+        else -> section.get("label")?.asString ?: stringResource(R.string.service)
+    }
+    val title = section.get("title")?.asString ?: stringResource(R.string.no_data)
     val subtitle = section.get("subtitle")?.asString.orEmpty()
     val status = section.get("status")?.asString
     val isOn = status == "ON"
@@ -1188,13 +1263,13 @@ internal fun ServiceCard(section: JsonObject, darkTheme: Boolean, today: LocalDa
         else -> MaterialTheme.colorScheme.surfaceVariant
     }
     val availabilityLabel = when {
-        isOn -> "Послуга доступна"
-        isOff -> "Є планове відключення"
-        else -> "Немає актуальних даних"
+        isOn -> stringResource(R.string.service_available)
+        isOff -> stringResource(R.string.service_outage)
+        else -> stringResource(R.string.service_unknown)
     }
     val statusPill = when {
-        isOn -> "Є"
-        isOff -> "Немає"
+        isOn -> stringResource(R.string.pill_on)
+        isOff -> stringResource(R.string.pill_off)
         else -> "—"
     }
     val accent = if (id == "water") Color(0xFF3187E8) else Color(0xFFFFB42B)
@@ -1248,9 +1323,10 @@ private fun WeeklySchedule(section: JsonObject, today: LocalDate, updatedAt: Lon
     var selectedDate by remember(anchorDate) { mutableStateOf(anchorDate) }
     val weekStart = anchorDate.minusDays((anchorDate.dayOfWeek.value - 1).toLong())
     val weekDays = (0L..6L).map { weekStart.plusDays(it) }
-    val dayNames = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Нд")
+    val strings = LocalContext.current.strings
+    val dayNames = stringArrayResource(R.array.weekdays_short)
 
-    Text("Графік відключень", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    Text(stringResource(R.string.schedule_title), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
     Spacer(Modifier.height(8.dp))
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         weekDays.forEach { day ->
@@ -1270,19 +1346,19 @@ private fun WeeklySchedule(section: JsonObject, today: LocalDate, updatedAt: Lon
     }
     Spacer(Modifier.height(10.dp))
     updatedAt?.let {
-        Text("Дані оновлено: ${formatUpdatedAt(it)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.schedule_updated, formatUpdatedAt(it) ?: stringResource(R.string.time_unknown)), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 
 
     if (section.get("source_available")?.takeUnless { it.isJsonNull }?.asBoolean == false) {
-        Text("Немає актуального графіка", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.schedule_missing), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
 
     if (scheduleDate == null || selectedDate != scheduleDate) {
         Text(
-            if (scheduleDate == null) "Немає актуального графіка"
-            else "Графік на цей день ще не опубліковано",
+            if (scheduleDate == null) stringResource(R.string.schedule_missing)
+            else stringResource(R.string.schedule_day_not_published),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -1302,9 +1378,9 @@ private fun WeeklySchedule(section: JsonObject, today: LocalDate, updatedAt: Lon
 
     if (outages.isEmpty()) {
         val message = when {
-            section.get("status")?.takeUnless { it.isJsonNull }?.asString == "UNKNOWN" -> "Графік для цієї адреси невідомий"
-            intervals == null || intervals.size() > 0 -> "Немає актуального графіка"
-            else -> "На цей день відключень не заплановано"
+            section.get("status")?.takeUnless { it.isJsonNull }?.asString == "UNKNOWN" -> stringResource(R.string.schedule_unknown_address)
+            intervals == null || intervals.size() > 0 -> stringResource(R.string.schedule_missing)
+            else -> stringResource(R.string.schedule_day_no_outages)
         }
         Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
@@ -1312,7 +1388,7 @@ private fun WeeklySchedule(section: JsonObject, today: LocalDate, updatedAt: Lon
 
     val incomplete = section.get("incomplete")?.takeIf { it.isJsonPrimitive }?.asBoolean == true
     if (incomplete) {
-        Text(INCOMPLETE_SCHEDULE_NOTE, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(stringResource(R.string.schedule_incomplete), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 
     val periods = mutableListOf<SchedulePeriod>()
@@ -1337,9 +1413,9 @@ private fun WeeklySchedule(section: JsonObject, today: LocalDate, updatedAt: Lon
             Column(Modifier.weight(1f)) {
                 Text(
                     when {
-                        period.isOutage -> "Відключення світла"
-                        incomplete -> "Невідомо"
-                        else -> "Світло має бути"
+                        period.isOutage -> stringResource(R.string.power_outage)
+                        incomplete -> stringResource(R.string.period_unknown)
+                        else -> stringResource(R.string.power_expected)
                     },
                     style = MaterialTheme.typography.labelMedium,
                     color = if (period.isOutage || incomplete) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
@@ -1351,23 +1427,23 @@ private fun WeeklySchedule(section: JsonObject, today: LocalDate, updatedAt: Lon
                     color = if (period.isOutage || incomplete) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary
                 )
             }
-            outageDuration(period.startMinutes, period.endMinutes)?.let { duration ->
+            outageDuration(strings, period.startMinutes, period.endMinutes)?.let { duration ->
                 Text(duration, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
 }
 
-private fun displayGroup(group: String): String {
+private fun displayGroup(strings: Strings, group: String): String {
     val value = group.removePrefix("loe:")
     if (value == group && value != "unknown") return group
-    return if (value == "unknown") "дані уточнюються" else "ГПВ $value"
+    return if (value == "unknown") strings.get(R.string.group_unknown) else strings.get(R.string.group_hourly, value)
 }
 
-private fun formatUpdatedAt(timestamp: Long): String {
+private fun formatUpdatedAt(timestamp: Long): String? {
     return runCatching {
         Instant.ofEpochMilli(timestamp).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm"))
-    }.getOrDefault("невідомо")
+    }.getOrNull()
 }
 
 private fun intervalMinute(value: String?): Int? {
@@ -1379,44 +1455,5 @@ private fun formatMinute(value: Int): String {
     return "%02d:%02d".format(Locale.ROOT, value / 60, value % 60)
 }
 
-private fun outageDuration(startMinutes: Int, endMinutes: Int): String? {
-    val duration = (endMinutes - startMinutes).coerceAtLeast(0)
-    val hours = duration / 60
-    val mins = duration % 60
-    return when {
-        hours > 0 && mins > 0 -> "$hours год $mins хв"
-        hours > 0 -> "$hours год"
-        mins > 0 -> "$mins хв"
-        else -> null
-    }
-}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+private fun outageDuration(strings: Strings, startMinutes: Int, endMinutes: Int): String? =
+    (endMinutes - startMinutes).takeIf { it > 0 }?.let { formatCountdown(strings, it) }
