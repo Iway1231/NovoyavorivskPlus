@@ -16,7 +16,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -52,6 +51,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Divider
 import androidx.compose.material3.OutlinedTextField
@@ -74,18 +74,15 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toDrawable
@@ -486,11 +483,10 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
             }
             Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
                 Box(Modifier.size(56.dp).clickable { addressDialogOpen = true }, contentAlignment = Alignment.Center) {
-                    Text("+", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
+                    AppIcon(R.drawable.ic_plus, MaterialTheme.colorScheme.onSurface, 24.dp, stringResource(R.string.add_address))
                 }
-                val menuLabel = stringResource(R.string.menu)
-                Box(Modifier.size(56.dp).semantics { contentDescription = menuLabel }.clickable { menuOpen = true }, contentAlignment = Alignment.Center) {
-                    Text("☰", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                Box(Modifier.size(56.dp).clickable { menuOpen = true }, contentAlignment = Alignment.Center) {
+                    AppIcon(R.drawable.ic_menu, MaterialTheme.colorScheme.onSurface, 24.dp, stringResource(R.string.menu))
                 }
             }
         }
@@ -533,11 +529,11 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                                 val summary = scheduleSummary(strings, locationSection, now)
                                 if (summary.isNotBlank()) Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                             }
-                            Text("✎", color = MaterialTheme.colorScheme.primary, modifier = Modifier.clickable {
+                            AppIcon(R.drawable.ic_edit, MaterialTheme.colorScheme.primary, 22.dp, stringResource(R.string.rename_address), Modifier.clickable {
                                 editingLocation = location
                                 nicknameDraft = location.nickname
                             }.padding(8.dp))
-                            Text("×", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.titleLarge, modifier = Modifier.clickable {
+                            AppIcon(R.drawable.ic_close, MaterialTheme.colorScheme.onSurfaceVariant, 22.dp, stringResource(R.string.delete_address), Modifier.clickable {
                                 val updated = savedLocations.filterNot { it.address == location.address }
                                 savedLocations = updated
                                 saveLocations(preferences, updated)
@@ -560,7 +556,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(24.dp)) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 42.dp, horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.background(MaterialTheme.colorScheme.surfaceVariant, CircleShape).clickable { addressDialogOpen = true }.padding(20.dp)) {
-                        Text("+", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        AppIcon(R.drawable.ic_plus, MaterialTheme.colorScheme.onSurfaceVariant, 40.dp, stringResource(R.string.add_address))
                     }
                     Spacer(Modifier.height(18.dp))
                     Text(stringResource(R.string.add_first_address), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
@@ -586,7 +582,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                         Spacer(Modifier.height(8.dp))
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text(stringResource(R.string.group_title, displayGroup(strings, selectedGroup)), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text(if (expanded) "▲" else "⌄", color = MaterialTheme.colorScheme.primary)
+                            AppIcon(if (expanded) R.drawable.ic_chevron_up else R.drawable.ic_chevron_down, MaterialTheme.colorScheme.primary, 18.dp)
                         }
                     }
                     if (expanded) {
@@ -916,17 +912,16 @@ private fun LanguageDialog(selected: AppLanguage?, onDismiss: () -> Unit, onSele
 private fun BackArrowButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val backLabel = stringResource(R.string.back)
     Box(modifier = modifier.size(48.dp).semantics { contentDescription = backLabel }.clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        val arrowColor = MaterialTheme.colorScheme.onSurface
-        Canvas(Modifier.size(22.dp)) {
-            val stroke = 2.dp.toPx()
-            val y = size.height / 2f
-            val x = size.width * 0.18f
-            drawLine(arrowColor, Offset(size.width * 0.86f, y), Offset(x, y), strokeWidth = stroke, cap = StrokeCap.Square)
-            drawLine(arrowColor, Offset(x, y), Offset(size.width * 0.46f, y - size.height * 0.28f), strokeWidth = stroke, cap = StrokeCap.Square)
-            drawLine(arrowColor, Offset(x, y), Offset(size.width * 0.46f, y + size.height * 0.28f), strokeWidth = stroke, cap = StrokeCap.Square)
-        }
+        AppIcon(R.drawable.ic_back, MaterialTheme.colorScheme.onSurface, 24.dp)
     }
 }
+
+/** One of the app's own single-colour icons (res/drawable/ic_*.xml), painted in [tint]. */
+@Composable
+private fun AppIcon(icon: Int, tint: Color, size: Dp, description: String? = null, modifier: Modifier = Modifier) {
+    Icon(painterResource(icon), contentDescription = description, tint = tint, modifier = modifier.size(size))
+}
+
 private enum class MenuIconType { SUPPORT, ABOUT, CONTACT, THEME, LANGUAGE, REMINDERS, TEST, REFRESH }
 
 @Composable
@@ -972,91 +967,30 @@ private fun MenuIcon(type: MenuIconType, color: Color, darkTheme: Boolean) {
         animationSpec = infiniteRepeatable(tween(2600)), label = "menu-icon-spin"
     )
     val rotation by animateFloatAsState(
-        targetValue = if (type == MenuIconType.THEME && darkTheme) 180f else 0f,
+        targetValue = if (type == MenuIconType.THEME && darkTheme) 360f else 0f,
         animationSpec = tween(420), label = "theme-icon-rotation"
     )
-    val surfaceColor = MaterialTheme.colorScheme.surface
-    if (type == MenuIconType.SUPPORT) {
-        Box(
-            modifier = Modifier.size(24.dp).graphicsLayer {
-                scaleX = pulse
-                scaleY = pulse
-            }.background(color, CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                "₴",
-                color = MaterialTheme.colorScheme.surface,
-                fontSize = 16.sp,
-                lineHeight = 20.sp,
-                textAlign = TextAlign.Center,
-                fontWeight = FontWeight.Bold
-            )
-        }
-        return
+    val drawable = when (type) {
+        MenuIconType.SUPPORT -> R.drawable.ic_hryvnia
+        MenuIconType.ABOUT -> R.drawable.ic_about
+        MenuIconType.CONTACT -> R.drawable.ic_mail
+        MenuIconType.THEME -> if (darkTheme) R.drawable.ic_moon else R.drawable.ic_sun
+        MenuIconType.LANGUAGE -> R.drawable.ic_globe
+        MenuIconType.REMINDERS -> R.drawable.ic_clock
+        MenuIconType.TEST -> R.drawable.ic_bell
+        MenuIconType.REFRESH -> R.drawable.ic_refresh
     }
-    Canvas(Modifier.size(28.dp).graphicsLayer {
+    val pulses = type == MenuIconType.SUPPORT || type == MenuIconType.ABOUT || type == MenuIconType.TEST
+    AppIcon(drawable, color, 28.dp, modifier = Modifier.graphicsLayer {
         translationY = if (type == MenuIconType.CONTACT) floatOffset else 0f
-        rotationZ = if (type == MenuIconType.REFRESH) spin else 0f
-        scaleX = if (type == MenuIconType.ABOUT || type == MenuIconType.TEST) pulse else 1f
-        scaleY = if (type == MenuIconType.ABOUT || type == MenuIconType.TEST) pulse else 1f
-    }) {
-        val stroke = 2.2.dp.toPx()
-        val center = Offset(size.width / 2f, size.height / 2f)
-        when (type) {
-            MenuIconType.SUPPORT -> Unit
-            MenuIconType.ABOUT -> {
-                drawCircle(color, radius = size.minDimension * .38f, center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
-                drawCircle(color, radius = stroke * .7f, center = Offset(center.x, size.height * .34f))
-                drawLine(color, Offset(center.x, size.height * .47f), Offset(center.x, size.height * .70f), stroke, StrokeCap.Round)
-            }
-            MenuIconType.CONTACT -> {
-                val left = size.width * .12f; val top = size.height * .27f
-                drawRoundRect(color, Offset(left, top), androidx.compose.ui.geometry.Size(size.width * .76f, size.height * .48f), androidx.compose.ui.geometry.CornerRadius(4.dp.toPx()), style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
-                drawLine(color, Offset(left, top), Offset(center.x, size.height * .55f), stroke, StrokeCap.Round)
-                drawLine(color, Offset(size.width - left, top), Offset(center.x, size.height * .55f), stroke, StrokeCap.Round)
-            }
-            MenuIconType.THEME -> {
-                withTransform({ rotate(rotation, center) }) {
-                    if (darkTheme) {
-                        drawCircle(color, radius = size.minDimension * .34f, center = center)
-                        drawCircle(surfaceColor, radius = size.minDimension * .30f, center = Offset(size.width * .62f, size.height * .37f))
-                    } else {
-                        drawCircle(color, radius = size.minDimension * .25f, center = center)
-                        for (i in 0 until 8) {
-                            val angle = i * Math.PI / 4.0
-                            val inner = Offset(center.x + kotlin.math.cos(angle).toFloat() * size.minDimension * .36f, center.y + kotlin.math.sin(angle).toFloat() * size.minDimension * .36f)
-                            val outer = Offset(center.x + kotlin.math.cos(angle).toFloat() * size.minDimension * .47f, center.y + kotlin.math.sin(angle).toFloat() * size.minDimension * .47f)
-                            drawLine(color, inner, outer, stroke, StrokeCap.Round)
-                        }
-                    }
-                }
-            }
-            MenuIconType.LANGUAGE -> {
-                val radius = size.minDimension * .38f
-                val outline = androidx.compose.ui.graphics.drawscope.Stroke(stroke)
-                drawCircle(color, radius, center, style = outline)
-                drawOval(color, Offset(center.x - radius * .45f, center.y - radius), androidx.compose.ui.geometry.Size(radius * .9f, radius * 2f), style = outline)
-                drawLine(color, Offset(center.x - radius, center.y), Offset(center.x + radius, center.y), stroke)
-            }
-            MenuIconType.REMINDERS -> {
-                drawCircle(color, radius = size.minDimension * .38f, center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
-                drawLine(color, center, Offset(center.x, size.height * .28f), stroke, StrokeCap.Round)
-                drawLine(color, center, Offset(size.width * .65f, size.height * .58f), stroke, StrokeCap.Round)
-            }
-            MenuIconType.TEST -> {
-                drawArc(color, startAngle = 144f, sweepAngle = 252f, useCenter = false, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
-                drawLine(color, Offset(size.width * .24f, size.height * .36f), Offset(size.width * .32f, size.height * .25f), stroke, StrokeCap.Round)
-                drawLine(color, Offset(size.width * .76f, size.height * .36f), Offset(size.width * .68f, size.height * .25f), stroke, StrokeCap.Round)
-                drawLine(color, Offset(size.width * .38f, size.height * .78f), Offset(size.width * .62f, size.height * .78f), stroke, StrokeCap.Round)
-            }
-            MenuIconType.REFRESH -> {
-                drawArc(color, startAngle = 48f, sweepAngle = 285f, useCenter = false, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
-                drawLine(color, Offset(size.width * .74f, size.height * .23f), Offset(size.width * .74f, size.height * .42f), stroke, StrokeCap.Round)
-                drawLine(color, Offset(size.width * .74f, size.height * .23f), Offset(size.width * .57f, size.height * .23f), stroke, StrokeCap.Round)
-            }
+        rotationZ = when (type) {
+            MenuIconType.REFRESH -> spin
+            MenuIconType.THEME -> rotation
+            else -> 0f
         }
-    }
+        scaleX = if (pulses) pulse else 1f
+        scaleY = if (pulses) pulse else 1f
+    })
 }
 @Composable
 private fun AboutScreen(onBack: () -> Unit) {
@@ -1446,8 +1380,8 @@ internal fun ServiceCard(section: JsonObject, darkTheme: Boolean, today: LocalDa
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(20.dp), elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.background(iconBackground, CircleShape).padding(horizontal = 13.dp, vertical = 10.dp)) {
-                    Text(if (id == "water") "💧" else "⚡", color = accent, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                Box(Modifier.size(48.dp).background(iconBackground, CircleShape), contentAlignment = Alignment.Center) {
+                    AppIcon(if (id == "water") R.drawable.ic_drop else R.drawable.ic_bolt, accent, 26.dp)
                 }
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text(label, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
