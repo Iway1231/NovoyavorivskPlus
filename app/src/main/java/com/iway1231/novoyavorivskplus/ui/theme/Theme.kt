@@ -36,6 +36,10 @@ private val LightColorScheme = lightColorScheme(
     onErrorContainer = Color(0xFF9F3028)
 )
 
+/** What the window shows around the screen and before its first frame. */
+internal fun windowBackground(darkTheme: Boolean): Color =
+    (if (darkTheme) DarkColorScheme else LightColorScheme).background
+
 @Composable
 fun НовояворівськTheme(
     darkTheme: Boolean = false,

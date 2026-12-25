@@ -10,13 +10,14 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -78,6 +79,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
@@ -86,6 +88,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.drawable.toDrawable
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -95,6 +98,7 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.iway1231.novoyavorivskplus.api.ApiClient
+import com.iway1231.novoyavorivskplus.ui.theme.windowBackground
 import com.iway1231.novoyavorivskplus.ui.theme.НовояворівськTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -126,21 +130,17 @@ class MainActivity : ComponentActivity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
         }
         requestBatteryOptimizationExemption()
+        val savedDarkTheme = if (preferences.getBoolean("dark_theme_user_set", false)) {
+            preferences.getBoolean("dark_theme", DEFAULT_DARK_THEME)
+        } else DEFAULT_DARK_THEME
+        applyWindowTheme(savedDarkTheme)
         setContent {
-            val systemDarkTheme = isSystemInDarkTheme()
-            val hasThemeChoice = preferences.getBoolean("dark_theme_user_set", false)
-            val initialDarkTheme = if (hasThemeChoice) {
-                preferences.getBoolean("dark_theme", true)
-            } else {
-                // The app design defaults to dark; the system check keeps a
-                // fresh install consistent when the phone is already dark.
-                if (systemDarkTheme) true else DEFAULT_DARK_THEME
-            }
-            var darkTheme by remember { mutableStateOf(initialDarkTheme) }
+            var darkTheme by remember { mutableStateOf(savedDarkTheme) }
             НовояворівськTheme(darkTheme = darkTheme) {
                 Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     HomeScreen(darkTheme = darkTheme, onToggleTheme = {
                         darkTheme = !darkTheme
+                        applyWindowTheme(darkTheme)
                         preferences.edit().putBoolean("dark_theme", darkTheme).putBoolean("dark_theme_user_set", true).apply()
                     }, onSelectLanguage = { language ->
                         saveLanguage(preferences, language)
@@ -150,6 +150,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    /**
+     * The app has a theme of its own, so the window cannot rely on the one of the
+     * phone: the screen goes under the system bars and their icons fit its colour.
+     * Set on every start, because recreate() may bring back a window that keeps the
+     * content between the bars and shows the light window background there.
+     */
+    private fun applyWindowTheme(darkTheme: Boolean) {
+        val transparent = android.graphics.Color.TRANSPARENT
+        val style = if (darkTheme) SystemBarStyle.dark(transparent) else SystemBarStyle.light(transparent, transparent)
+        enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+        window.setBackgroundDrawable(windowBackground(darkTheme).toArgb().toDrawable())
     }
 
     private fun requestBatteryOptimizationExemption() {
@@ -1051,7 +1064,8 @@ private fun AboutScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, top = 38.dp, end = 20.dp, bottom = 24.dp)
+            .statusBarsPadding().navigationBarsPadding()
+            .padding(start = 20.dp, top = 8.dp, end = 20.dp, bottom = 24.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             BackArrowButton(onBack, Modifier.padding(end = 18.dp))
@@ -1132,7 +1146,7 @@ private fun LocationDetailsScreen(
     BackHandler(onBack = onBack)
     Box(Modifier.fillMaxSize()) {
     Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = 104.dp, start = 20.dp, end = 20.dp, bottom = 12.dp),
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(top = 104.dp, start = 20.dp, end = 20.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Column(Modifier.padding(horizontal = 8.dp)) {
