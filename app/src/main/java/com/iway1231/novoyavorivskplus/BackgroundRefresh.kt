@@ -97,6 +97,9 @@ class BackgroundRefreshReceiver : BroadcastReceiver() {
             changes.forEach { (operator, change) ->
                 notifySchedule(context, operator, scheduleWasChanged = change == ScheduleChange.CHANGED)
             }
+            // Last, so that GitHub never delays the schedules.
+            AppUpdate.check(preferences)
+            AppUpdate.notifyOnce(context, preferences)
         }
 
         private fun notifySchedule(context: Context, operator: String, scheduleWasChanged: Boolean) {

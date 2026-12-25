@@ -58,6 +58,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme.colorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -249,6 +250,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
     var now by remember { mutableStateOf(LocalDateTime.now(KYIV_ZONE)) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
+    var newVersion by remember { mutableStateOf(AppUpdate.versionToOffer(context, preferences)) }
 
     suspend fun loadHome(group: String, address: String = selectedAddress, forceRefresh: Boolean = false, allowNetwork: Boolean = true) {
         val cacheId = homeCacheId(group, address)
@@ -391,6 +393,13 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
         if (serverError != null) error = serverError else loadHome(selectedGroup)
     }
 
+    if (scheduleNotifications) LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            AppUpdate.check(preferences)
+            newVersion = AppUpdate.versionToOffer(context, preferences)
+        }
+    }
+
     LaunchedEffect(lifecycleOwner) {
         var firstStart = true
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -472,7 +481,15 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
         Column(
             modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {        if (savedLocations.isNotEmpty()) {
+        ) {
+        newVersion?.let { version ->
+            NewVersionCard(
+                version = version,
+                onOpen = { runCatching { context.startActivity(AppUpdate.releasePageIntent()) } },
+                onHide = { AppUpdate.hide(context, preferences, version); newVersion = null }
+            )
+        }
+        if (savedLocations.isNotEmpty()) {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(20.dp)) {
                 Column(Modifier.fillMaxWidth().padding(18.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -1018,6 +1035,22 @@ private fun AboutScreen(onBack: () -> Unit) {
         Text(stringResource(R.string.developer_value, stringResource(R.string.developer_name)), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.clickable { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.linkedin.com/in/ivan-demian-tuchapets-633083158/?isSelfProfile=true"))) } })
     }
 }
+
+@Composable
+internal fun NewVersionCard(version: String, onOpen: () -> Unit, onHide: () -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(20.dp)) {
+        Column(Modifier.fillMaxWidth().padding(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 8.dp)) {
+            Text(stringResource(R.string.update_available, version), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Spacer(Modifier.height(4.dp))
+            Text(stringResource(R.string.update_card_text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                TextButton(onClick = onHide) { Text(stringResource(R.string.update_later)) }
+                TextButton(onClick = onOpen) { Text(stringResource(R.string.update_open), fontWeight = FontWeight.Bold) }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ServerRestartingText() {
     Text(stringResource(R.string.server_restarting), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
