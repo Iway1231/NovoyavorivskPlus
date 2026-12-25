@@ -4,7 +4,6 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -28,7 +27,7 @@ internal fun waterSectionFromStatus(
     strings: Strings,
     status: JsonObject?,
     selectedAddress: String = "",
-    now: LocalDateTime = LocalDateTime.now(ZoneId.of("Europe/Kyiv"))
+    now: LocalDateTime = LocalDateTime.now(KYIV_ZONE)
 ): JsonObject? {
     if (status == null) return null
     val locationValues = status.get("locations")?.takeIf { it.isJsonArray }?.asJsonArray
