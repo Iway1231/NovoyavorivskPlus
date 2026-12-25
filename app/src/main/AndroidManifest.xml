@@ -13,7 +13,7 @@
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="@xml/backup_rules"
         android:icon="@drawable/ic_app_bulb"
-        android:label="Новояворівськ+"
+        android:label="@string/app_name"
         android:roundIcon="@drawable/ic_app_bulb"
         android:supportsRtl="true"
         android:usesCleartextTraffic="false"
@@ -37,7 +37,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:label="Новояворівськ+"
+            android:label="@string/app_name"
             android:theme="@style/Theme.Новояворівськ">
 
             <intent-filter>

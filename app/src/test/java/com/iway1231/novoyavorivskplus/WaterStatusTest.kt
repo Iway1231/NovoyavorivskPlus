@@ -24,7 +24,7 @@ class WaterStatusTest {
     }
 
     private fun statusOf(status: JsonObject, now: LocalDateTime = noon) =
-        waterSectionFromStatus(status, address, now)!!.get("status").asString
+        waterSectionFromStatus(ukrainian, status, address, now)!!.get("status").asString
 
     @Test fun buildingNumberMustMatchExactly() {
         val location = "Січових Стрільців, буд. 1"
@@ -44,7 +44,7 @@ class WaterStatusTest {
     }
 
     @Test fun outageUntilRepairedIsShownAsActive() {
-        val section = waterSectionFromStatus(outage(null, null, true), address, noon)!!
+        val section = waterSectionFromStatus(ukrainian, outage(null, null, true), address, noon)!!
         assertEquals("OFF", section.get("status").asString)
         assertTrue(section.get("subtitle").asString.endsWith("Час відновлення невідомий"))
         assertEquals(0, section.getAsJsonArray("intervals").size())
@@ -69,12 +69,12 @@ class WaterStatusTest {
 
     @Test fun outageElsewhereIsNotShown() {
         val status = outage(null, null, true)
-        assertNull(waterSectionFromStatus(status, "Новояворівськ, 50-річчя УПА, буд. 3", noon))
+        assertNull(waterSectionFromStatus(ukrainian, status, "Новояворівськ, 50-річчя УПА, буд. 3", noon))
         status.remove("locations")
-        assertNotNull(waterSectionFromStatus(status, "", noon))
+        assertNotNull(waterSectionFromStatus(ukrainian, status, "", noon))
     }
 
-    private fun textsOf(status: JsonObject, now: LocalDateTime = noon) = waterSectionFromStatus(status, address, now)!!
+    private fun textsOf(status: JsonObject, now: LocalDateTime = noon) = waterSectionFromStatus(ukrainian, status, address, now)!!
         .let { Triple(it.get("status").asString, it.get("title").asString, it.get("subtitle").asString) }
 
     private fun noNotice(hasOutage: String, message: String) =

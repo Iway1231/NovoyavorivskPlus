@@ -58,6 +58,7 @@ class BackgroundRefreshReceiver : BroadcastReceiver() {
                 preferences.edit().putString("cache_groups", freshGroups.joinToString(prefix = "[", postfix = "]") { it.toString() })
                     .putLong("cache_groups_time", System.currentTimeMillis()).apply()
             }
+            val strings = context.inAppLanguage().strings
             val oldPower = cachedJson(preferences, "cache_power")
             val power = runCatching { ApiClient.api.getPowerStatus() }.getOrNull()
             if (power != null) preferences.edit().putString("cache_power", power.toString())
@@ -72,7 +73,7 @@ class BackgroundRefreshReceiver : BroadcastReceiver() {
                 val key = "cache_home_$cacheId"
                 val old = cachedJson(preferences, key)
                 val fresh = runCatching { ApiClient.api.getHomeFor(group, address) }.getOrNull() ?: return@forEach
-                mergeWaterSection(fresh, water, address)
+                mergeWaterSection(strings, fresh, water, address)
                 val now = System.currentTimeMillis()
                 electricitySection(fresh)?.let { section ->
                     if (location.isLoe) keepKnownLoeSchedule(section, electricitySection(old))
@@ -81,10 +82,10 @@ class BackgroundRefreshReceiver : BroadcastReceiver() {
                 preferences.edit().remove("cache_home_old_$cacheId").putString(key, fresh.toString())
                     .putLong("cache_home_time_$cacheId", now).apply()
                 val electricity = electricitySection(fresh)?.let {
-                    addressSpecificElectricity(it, power ?: oldPower, address, group)
+                    addressSpecificElectricity(strings, it, power ?: oldPower, address, group)
                 }
                 val previous = if (oldPower == null && !location.isLoe) null else electricitySection(old)?.let {
-                    addressSpecificElectricity(it, oldPower, address, group)
+                    addressSpecificElectricity(strings, it, oldPower, address, group)
                 }
                 val change = scheduleChange(previous, electricity)
                 val operator = if (location.isLoe) "loe" else "naftogaz"
@@ -99,18 +100,19 @@ class BackgroundRefreshReceiver : BroadcastReceiver() {
         }
 
         private fun notifySchedule(context: Context, operator: String, scheduleWasChanged: Boolean) {
+            val strings = context.inAppLanguage().strings
             val channelId = "schedule_$operator"
-            val title = if (operator == "loe") "Львівобленерго" else "Нафтогаз Тепло"
+            val title = if (operator == "loe") strings.get(R.string.operator_loe) else strings.get(R.string.operator_naftogaz)
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                manager.createNotificationChannel(NotificationChannel(channelId, "Нові графіки: $title", NotificationManager.IMPORTANCE_DEFAULT))
+                manager.createNotificationChannel(NotificationChannel(channelId, strings.get(R.string.new_schedules_channel, title), NotificationManager.IMPORTANCE_DEFAULT))
             }
             val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) Notification.Builder(context, channelId)
             else Notification.Builder(context)
             manager.notify((operator.hashCode() and 0x7fffffff), builder
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle(if (scheduleWasChanged) "Увага: графік змінився" else "З’явився новий графік")
-                .setContentText(if (scheduleWasChanged) "Перевірте оновлений графік: $title" else "Опубліковано графік відключень: $title")
+                .setContentTitle(if (scheduleWasChanged) strings.get(R.string.schedule_changed_title) else strings.get(R.string.schedule_published_title))
+                .setContentText(if (scheduleWasChanged) strings.get(R.string.schedule_changed_text, title) else strings.get(R.string.schedule_published_text, title))
                 .setAutoCancel(true).build())
         }
     }
