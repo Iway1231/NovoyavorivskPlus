@@ -166,13 +166,17 @@
     <string name="widget_no_more_today">До кінця доби без відключень</string>
     <string name="widget_incomplete">Графік прочитано не повністю</string>
     <string name="widget_no_schedule">Немає актуального графіка</string>
-    <string name="widget_updated">Оновлено: %1$s</string>
+    <string name="widget_updated">Оновлено о %1$s</string>
+    <string name="widget_updated_yesterday">Оновлено вчора о %1$s</string>
+    <string name="widget_updated_on">Оновлено %1$s о %2$s</string>
+    <string name="widget_outage">Відключення</string>
+    <string name="widget_outage_tomorrow">Відключення завтра</string>
+    <string name="widget_no_state_now">Немає даних на зараз</string>
     <string name="widget_no_address">Немає адреси</string>
     <string name="widget_add_address">Додайте її в застосунку</string>
     <string name="widget_choose_address">Торкніться, щоб вибрати</string>
     <string name="widget_settings_title">Адреса для віджета</string>
-    <string name="widget_preview_name">Дім</string>
-    <string name="widget_preview_detail">Відключення 17:00–19:30</string>
+    <string name="widget_preview_name">Приклад: Дім</string>
 
     <!-- Monday first -->
     <string-array name="weekdays_short">

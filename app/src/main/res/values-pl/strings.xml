@@ -166,13 +166,17 @@
     <string name="widget_no_more_today">Dziś już bez wyłączeń</string>
     <string name="widget_incomplete">Harmonogram odczytany częściowo</string>
     <string name="widget_no_schedule">Brak aktualnego harmonogramu</string>
-    <string name="widget_updated">Aktualizacja: %1$s</string>
+    <string name="widget_updated">Aktualizacja o %1$s</string>
+    <string name="widget_updated_yesterday">Aktualizacja wczoraj o %1$s</string>
+    <string name="widget_updated_on">Aktualizacja %1$s o %2$s</string>
+    <string name="widget_outage">Wyłączenie</string>
+    <string name="widget_outage_tomorrow">Wyłączenie jutro</string>
+    <string name="widget_no_state_now">Brak danych na teraz</string>
     <string name="widget_no_address">Brak adresu</string>
     <string name="widget_add_address">Dodaj go w aplikacji</string>
     <string name="widget_choose_address">Dotknij, aby wybrać</string>
     <string name="widget_settings_title">Adres dla widżetu</string>
-    <string name="widget_preview_name">Dom</string>
-    <string name="widget_preview_detail">Wyłączenie 17:00–19:30</string>
+    <string name="widget_preview_name">Przykład: Dom</string>
 
     <!-- Monday first -->
     <string-array name="weekdays_short">
