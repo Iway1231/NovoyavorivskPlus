@@ -26,7 +26,7 @@ class ScheduleInteractionTest {
                 Text(longName)
                 Button(onClick = { state.value = "fresh" }) { Text("Повторити") }
                 val section = if (state.value == "fresh") scheduleSection("2.2") else scheduleSection("2.2", status = null)
-                ServiceCard(section, true)
+                ServiceCard(section, true, FIXTURE_DAY)
             }
         }
         compose.onNodeWithText(longName).assertExists()
@@ -43,7 +43,7 @@ class ScheduleInteractionTest {
                 listOf("2.2", "4.1", "6.1", "long", "missing").forEach { id ->
                     Button(onClick = { group.value = id }) { Text("Група $id") }
                 }
-                ServiceCard(scheduleSection(group.value), true)
+                ServiceCard(scheduleSection(group.value), true, FIXTURE_DAY)
             }
         }
         compose.onNodeWithText("14:00–18:00").assertExists()

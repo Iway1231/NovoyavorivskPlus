@@ -1157,7 +1157,7 @@ internal fun normalizeAddress(value: String): String = value
     .trim()
 
 @Composable
-internal fun ServiceCard(section: JsonObject, darkTheme: Boolean) {
+internal fun ServiceCard(section: JsonObject, darkTheme: Boolean, today: LocalDate = LocalDate.now(KYIV_ZONE)) {
     val id = section.get("id")?.asString.orEmpty()
     val label = section.get("label")?.asString ?: "Послуга"
     val title = section.get("title")?.asString ?: "Немає даних"
@@ -1216,7 +1216,7 @@ internal fun ServiceCard(section: JsonObject, darkTheme: Boolean) {
             }
             if (id == "electricity") {
                 Spacer(Modifier.height(14.dp))
-                WeeklySchedule(section, section.get("_cache_updated_at")?.takeUnless { it.isJsonNull }?.asLong)
+                WeeklySchedule(section, today, section.get("_cache_updated_at")?.takeUnless { it.isJsonNull }?.asLong)
             }
         }
     }
@@ -1229,12 +1229,12 @@ private data class SchedulePeriod(
 )
 
 @Composable
-private fun WeeklySchedule(section: JsonObject, updatedAt: Long? = null) {
+private fun WeeklySchedule(section: JsonObject, today: LocalDate, updatedAt: Long? = null) {
     val dateValue = section.get("date")?.takeUnless { it.isJsonNull }?.asString
     val scheduleDate = remember(dateValue) {
         dateValue?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
     }
-    val anchorDate = scheduleDate ?: LocalDate.now(KYIV_ZONE)
+    val anchorDate = initialScheduleDay(scheduleDate, today)
     var selectedDate by remember(anchorDate) { mutableStateOf(anchorDate) }
     val weekStart = anchorDate.minusDays((anchorDate.dayOfWeek.value - 1).toLong())
     val weekDays = (0L..6L).map { weekStart.plusDays(it) }

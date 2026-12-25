@@ -7,9 +7,12 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import org.junit.Rule
 import org.junit.Test
+import java.time.LocalDate
 import java.time.LocalDateTime
 
 private const val STATUS_FIXTURE = """{"type":"GROUP_SCHEDULE","date":"2026-10-17","groups":{"2.2":{"status":"OFF","outages":["14:00-18:00"]},"4.1":{"status":"OFF","outages":["18:00-22:00"]},"6.1":{"status":"ON","outages":[]},"long":{"status":"UNKNOWN","outages":["invalid","25:00-26:00"]}}}"""
+
+internal val FIXTURE_DAY: LocalDate = LocalDate.of(2026, 10, 17)
 
 /** The card of a saved address of the group, on 17 October 2026 by default. */
 internal fun scheduleSection(group: String, hour: Int = 15, day: Int = 17, status: String? = STATUS_FIXTURE): JsonObject =
@@ -24,7 +27,7 @@ class ScheduleCardTest {
 
     @Test fun cardFollowsTheScheduleOfItsGroup() {
         val current = mutableStateOf(scheduleSection("2.2"))
-        compose.setContent { ServiceCard(current.value, darkTheme = true) }
+        compose.setContent { ServiceCard(current.value, darkTheme = true, today = FIXTURE_DAY) }
         compose.onNodeWithText("Зараз є відключення").assertExists()
         compose.onNodeWithText("14:00–18:00").assertExists()
         compose.runOnIdle { current.value = scheduleSection("4.1") }
@@ -40,5 +43,13 @@ class ScheduleCardTest {
         compose.runOnIdle { current.value = scheduleSection("2.2", status = null) }
         compose.onNodeWithText("Немає актуальних даних").assertExists()
         compose.onNodeWithText("Є", substring = false).assertDoesNotExist()
+    }
+
+    @Test fun scheduleOfAPastDayIsNotShownAsToday() {
+        compose.setContent {
+            ServiceCard(scheduleSection("2.2", day = 18), darkTheme = true, today = FIXTURE_DAY.plusDays(1))
+        }
+        compose.onNodeWithText("Графік на цей день ще не опубліковано").assertExists()
+        compose.onNodeWithText("14:00–18:00").assertDoesNotExist()
     }
 }
