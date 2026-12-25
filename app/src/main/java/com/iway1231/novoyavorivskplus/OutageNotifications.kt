@@ -201,3 +201,55 @@ object OutageNotificationScheduler {
         )?.let { alarm.cancel(it) }
     }
 }
+
+/** Opens the app as the launcher does, so that an open screen is not started again. */
+internal fun openAppIntent(context: Context): PendingIntent = PendingIntent.getActivity(
+    context, 7103,
+    Intent(context, MainActivity::class.java).setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+)
+
+/** Tells about accidents, switching and repair works, and about power that is back after them. */
+internal object OutageNoticeNotifications {
+    private const val PREF_ANNOUNCED = "announced_outage_notices"
+    private const val CHANNEL_ID = "outage_notices"
+    private const val NOTIFICATION_ID = 7104
+    private const val REMEMBERED = 100
+
+    fun announce(context: Context, preferences: SharedPreferences, found: List<Pair<String, List<OutageNotice>>>) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        // Without the permission the notification would be lost, so it waits.
+        if (!manager.areNotificationsEnabled()) return
+        val announced = preferences.getString(PREF_ANNOUNCED, "").orEmpty().split("\n").filter { it.isNotEmpty() }
+        val now = LocalDateTime.now(KYIV_ZONE)
+        val news = noticeNews(found, announced, now)
+        if (news.isEmpty()) return
+        val strings = context.inAppLanguage().strings
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, strings.get(R.string.notice_channel), NotificationManager.IMPORTANCE_HIGH)
+        )
+        news.forEach { item ->
+            val (title, text) = noticeNewsText(strings, item, now)
+            // The end of an outage takes the place of the notification about its start.
+            manager.notify(item.notice.id, NOTIFICATION_ID, Notification.Builder(context, CHANNEL_ID)
+                .setSmallIcon(if (item.isRestored) android.R.drawable.ic_dialog_info else android.R.drawable.ic_dialog_alert)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(Notification.BigTextStyle().bigText(text))
+                .setContentIntent(openAppIntent(context))
+                .setAutoCancel(true)
+                .build())
+        }
+        preferences.edit().putString(PREF_ANNOUNCED, (announced + news.map { it.key }).takeLast(REMEMBERED).joinToString("\n")).apply()
+    }
+}
+
+/** The title and the text of a notification about an outage outside the schedule. */
+internal fun noticeNewsText(strings: Strings, news: NoticeNews, now: LocalDateTime): Pair<String, String> {
+    val places = news.places.joinToString(", ")
+    val hours = news.notice.hours(strings, now.toLocalDate())
+    if (news.isRestored) return hours to places
+    val possible = strings.get(R.string.notice_possible).takeIf { news.notice.match == NoticeMatch.POSSIBLE }
+    return news.notice.title(strings) to listOfNotNull("$places: $hours", news.notice.reason, possible).joinToString("\n")
+}

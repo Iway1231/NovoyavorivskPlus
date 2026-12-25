@@ -60,7 +60,7 @@ internal fun widgetState(card: JsonObject?, now: LocalDateTime): WidgetState {
 
     val forecast = when {
         // The next day's schedule may go on with an outage that lasts until midnight.
-        state == ElectricityState.OFF && current != null ->
+        state == ElectricityState.OFF && current != null && !isEndUnknown(card, current.second) ->
             WidgetForecast.OffUntil(current.second, isFinal = !incomplete && current.second < DAY_MINUTES)
         state == ElectricityState.OFF -> WidgetForecast.OffWithoutEnd
         next != null -> WidgetForecast.NextOutage(next.first, next.second)
@@ -71,7 +71,7 @@ internal fun widgetState(card: JsonObject?, now: LocalDateTime): WidgetState {
         else -> WidgetForecast.NoSchedule
     }
     val nowHours = when {
-        state == ElectricityState.OFF -> current
+        state == ElectricityState.OFF -> current.takeIf { forecast is WidgetForecast.OffUntil }
         state == ElectricityState.ON && date == today && current == null ->
             (outages.lastOrNull { it.second <= minute }?.second ?: 0) to (next?.first ?: DAY_MINUTES)
         else -> null

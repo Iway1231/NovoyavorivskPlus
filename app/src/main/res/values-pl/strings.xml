@@ -148,9 +148,23 @@
     <string name="reminder_test_address">Adres testowy</string>
     <string name="new_schedules_channel">Nowe harmonogramy: %1$s</string>
     <string name="schedule_changed_title">Uwaga: harmonogram się zmienił</string>
-    <string name="schedule_changed_text">Sprawdź zaktualizowany harmonogram: %1$s</string>
     <string name="schedule_published_title">Pojawił się nowy harmonogram</string>
-    <string name="schedule_published_text">Opublikowano harmonogram wyłączeń: %1$s</string>
+
+    <!-- Outages outside the schedule, and changes of the schedule -->
+    <string name="notice_emergency">Wyłączenie awaryjne</string>
+    <string name="notice_repair">Prace remontowe</string>
+    <string name="notice_switching">Przełączenia w sieci</string>
+    <string name="notice_end_unknown">od %1$s, czas włączenia nieznany</string>
+    <string name="notice_hours_estimated">%1$s – około %2$s</string>
+    <string name="notice_restored_at">Prąd przywrócono o %1$s</string>
+    <string name="notice_possible">To może dotyczyć także Twojego adresu: operator nie podał tego dokładnie.</string>
+    <string name="notice_unconfirmed">Możliwe wyłączenie poza harmonogramem</string>
+    <string name="notice_channel">Awarie i prace remontowe</string>
+    <string name="schedule_changed_at">Harmonogram zmieniono o %1$s</string>
+    <string name="schedule_changed_short">Harmonogram zmieniono</string>
+    <string name="schedule_cancelled_at">Wyłączenia odwołano o %1$s</string>
+    <string name="schedule_cancelled_title">Wyłączenia odwołano</string>
+    <string name="schedule_no_more_outages">nie ma więcej wyłączeń</string>
 
     <!-- New version of the app -->
     <string name="update_channel">Nowe wersje aplikacji</string>

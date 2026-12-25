@@ -14,6 +14,9 @@ private val HOURS = Regex("^\\s*(\\d{1,2}:\\d{2})\\s*-\\s*(\\d{1,2}:\\d{2})\\s*$
 /** OFF and ON say what the schedule promises for this minute, not a measured state. */
 internal enum class ElectricityState { ON, OFF, UNKNOWN }
 
+/** Other types tell only about single outages, not about the hours of the day. */
+private val SCHEDULE_TYPES = setOf("DAILY_STATUS", "GROUP_SCHEDULE")
+
 internal fun evaluateElectricityState(
     apiActualStatus: String? = null
 ): ElectricityState {
@@ -44,6 +47,11 @@ internal fun JsonObject.scheduleDate(): LocalDate? =
 
 private fun minuteOf(now: LocalDateTime): Int = now.hour * 60 + now.minute
 
+/** True if the outage that ends at [end] has no announced end, and the time is only a guess. */
+internal fun isEndUnknown(card: JsonObject, end: Int): Boolean = card.array("intervals").any {
+    it.isJsonObject && it.asJsonObject.text("end_known") == "false" && outageMinutes(it.asJsonObject)?.second == end
+}
+
 /** Start and end minutes of an outage, or null for anything else. */
 internal fun outageMinutes(interval: JsonObject): Pair<Int, Int>? {
     if (interval.text("status").equals("ON", ignoreCase = true)) return null
@@ -71,26 +79,44 @@ internal fun addressSpecificElectricity(
     result.add("details", JsonArray())
     // The answer below comes from the general status, not from this section.
     result.remove("source_available")
+    result.remove("notices")
     if (selectedGroup.startsWith(LOE_PREFIX)) return loeElectricity(strings, groupSection, result, now)
-    if (status == null) {
+    val notices = outageNotices(groupSection, selectedAddress, selectedGroup)
+    result.add("notice_texts", noticeTexts(strings, notices, now))
+    if (status == null && notices.isEmpty()) {
         result.addProperty("status", "UNKNOWN")
         result.addProperty("title", strings.get(R.string.outage_check_failed))
         result.addProperty("subtitle", strings.get(R.string.address_data_unavailable))
         return result
     }
 
-    val intervals = (findAddressOutages(status, selectedAddress, selectedGroup) + groupIntervals(status, selectedGroup))
+    val general = status ?: JsonObject()
+    val today = now.toLocalDate()
+    // An accident is known even on a day without a schedule.
+    val date = if (notices.any { it.intervalOn(today) != null }) today else general.scheduleDate()
+    val noticeIds = notices.map { it.id }.toSet()
+    val scheduled = if (general.scheduleDate() != date) emptyList() else
+        (groupIntervals(general, selectedAddress, selectedGroup) + findAddressOutages(general, selectedAddress, selectedGroup))
+            .filter { it.text("notice_id") !in noticeIds }
+    val intervals = (scheduled + notices.mapNotNull { notice -> date?.let { notice.intervalOn(it) } })
         .distinctBy { it.text("from_time") to it.text("to_time") }
     val apiActualStatus = listOf("actual_status", "current_status", "power_status", "status")
-        .mapNotNull { status.text(it) }
+        .mapNotNull { general.text(it) }
         .firstOrNull { it.equals("ON", ignoreCase = true) || it.equals("OFF", ignoreCase = true) }
-    val state = if (apiActualStatus != null) {
-        evaluateElectricityState(apiActualStatus)
-    } else {
-        evaluateScheduledState(status, intervals, selectedGroup, now)
+    val expected = when {
+        notices.any { it.match == NoticeMatch.CERTAIN && it.isOngoing(now) } -> ElectricityState.OFF
+        apiActualStatus != null -> evaluateElectricityState(apiActualStatus)
+        else -> evaluateScheduledState(general, intervals, selectedGroup, now)
     }
+    // The schedule knows nothing about an accident that may concern this address or may not be over.
+    val unconfirmed = expected != ElectricityState.OFF &&
+        notices.any { (it.match == NoticeMatch.POSSIBLE && it.isOngoing(now)) || it.mayStillLast(now) }
+    val state = if (unconfirmed) ElectricityState.UNKNOWN else expected
 
-    val incomplete = isIncomplete(status, selectedGroup)
+    val incomplete = isIncomplete(general, selectedGroup)
+    result.addProperty("unconfirmed", unconfirmed)
+    result.addProperty("has_schedule", general.text("type") in SCHEDULE_TYPES && coversGroup(general, selectedGroup) && general.scheduleDate() == date)
+    if (general.scheduleDate() == today) scheduleChangeText(strings, general, now)?.let { result.addProperty("change_text", it) }
     result.addProperty("status", state.name)
     result.addProperty("incomplete", incomplete)
     when (state) {
@@ -109,12 +135,15 @@ internal fun addressSpecificElectricity(
             result.addProperty("title", strings.get(R.string.state_unconfirmed))
             result.addProperty(
                 "subtitle",
-                if (incomplete && status.scheduleDate() == now.toLocalDate()) strings.get(R.string.schedule_incomplete)
-                else strings.get(R.string.schedule_missing_address)
+                when {
+                    unconfirmed -> strings.get(R.string.notice_unconfirmed)
+                    incomplete && general.scheduleDate() == today -> strings.get(R.string.schedule_incomplete)
+                    else -> strings.get(R.string.schedule_missing_address)
+                }
             )
         }
     }
-    result.add("date", status.text("date")?.takeIf { it.isNotBlank() }?.let { status.get("date").deepCopy() } ?: JsonNull.INSTANCE)
+    if (date == null) result.add("date", JsonNull.INSTANCE) else result.addProperty("date", date.toString())
     result.add("intervals", JsonArray().apply { intervals.forEach { add(it.deepCopy()) } })
     return result
 }
@@ -171,6 +200,7 @@ private fun loeElectricity(strings: Strings, section: JsonObject, result: JsonOb
         else -> ElectricityState.UNKNOWN
     }
     result.addProperty("status", state.name)
+    result.addProperty("has_schedule", isToday && coversGroup)
     when (state) {
         ElectricityState.OFF -> {
             result.addProperty("has_outage", true)
@@ -234,15 +264,16 @@ private fun evaluateScheduledState(
     if (intervals.any { interval -> outageMinutes(interval)?.let { minuteOf(now) in it.first until it.second } == true }) {
         return ElectricityState.OFF
     }
-    val coversGroup = when (status.text("type")) {
-        "DAILY_STATUS", "PLANNED_OUTAGE" -> true
-        // The API marks a group it could not read from the schedule as UNKNOWN.
-        "GROUP_SCHEDULE" -> groupSchedule(status, selectedGroup)
-            ?.let { !it.text("status").equals("UNKNOWN", ignoreCase = true) && !isIncomplete(status, selectedGroup) }
-            ?: false
-        else -> false
-    }
-    return if (coversGroup) ElectricityState.ON else ElectricityState.UNKNOWN
+    return if (coversGroup(status, selectedGroup)) ElectricityState.ON else ElectricityState.UNKNOWN
+}
+
+private fun coversGroup(status: JsonObject, group: String): Boolean = when (status.text("type")) {
+    "DAILY_STATUS", "PLANNED_OUTAGE" -> true
+    // The API marks a group it could not read from the schedule as UNKNOWN.
+    "GROUP_SCHEDULE" -> groupSchedule(status, group)
+        ?.let { !it.text("status").equals("UNKNOWN", ignoreCase = true) && !isIncomplete(status, group) }
+        ?: false
+    else -> false
 }
 
 private fun groupSchedule(status: JsonObject, group: String): JsonObject? =
@@ -254,11 +285,12 @@ private fun isIncomplete(status: JsonObject, group: String): Boolean =
     groupSchedule(status, group)?.text("incomplete").equals("true", ignoreCase = true)
 
 /** Scheduled hours of a Naftogaz group and its outages that name no address. */
-private fun groupIntervals(status: JsonObject, group: String): List<JsonObject> {
+private fun groupIntervals(status: JsonObject, address: String, group: String): List<JsonObject> {
     val hours = hoursToIntervals(groupSchedule(status, group)?.array("outages").orEmpty())
     val wholeGroup = status.array("intervals").filter { it.isJsonObject }.map { it.asJsonObject }.filter { interval ->
         val naftogaz = interval.get("naftogaz")?.takeIf { it.isJsonObject }?.asJsonObject
         naftogaz != null && interval.array("addresses").isEmpty() && interval.array("entities").isEmpty() &&
+            !isExcepted(interval, address, group) &&
             (naftogaz.text("group") == group || naftogaz.array("groups").any { it.isJsonPrimitive && it.asString == group })
     }
     return hours + wholeGroup
@@ -275,50 +307,25 @@ private fun hoursToIntervals(hours: List<JsonElement>): List<JsonObject> = hours
     }
 }
 
-private fun findAddressOutages(status: JsonObject?, selectedAddress: String, selectedGroup: String): List<JsonObject> {
-    if (status == null || selectedAddress.isBlank()) return emptyList()
-    val intervals = status.get("intervals")?.takeIf { it.isJsonArray }?.asJsonArray ?: return emptyList()
-    val selectedStreet = selectedAddress
-        .substringAfter(", ", selectedAddress)
-        .substringBeforeLast(", буд.")
-        .trim()
-    val normalizedStreet = normalizeAddress(selectedStreet)
-    val selectedBuilding = Regex("буд\\.?\\s*([^, ]+)", RegexOption.IGNORE_CASE)
-        .find(selectedAddress)?.groupValues?.getOrNull(1)
+/** Outages of the status that name this address. */
+private fun findAddressOutages(status: JsonObject, address: String, group: String): List<JsonObject> =
+    status.array("intervals").filter { it.isJsonObject }.map { it.asJsonObject }
+        .filter { placeMatch(it, address, group) == NoticeMatch.CERTAIN && !isExcepted(it, address, group) }
 
-    return intervals.mapNotNull { element ->
-        if (!element.isJsonObject) return@mapNotNull null
-        val interval = element.asJsonObject
-        val targets = interval.get("addresses")?.takeIf { it.isJsonArray }?.asJsonArray
-        val addressMatch = targets?.any { targetElement ->
-            if (!targetElement.isJsonObject) return@any false
-            val target = targetElement.asJsonObject
-            val targetText = listOf("street", "name", "city", "settlement")
-                .mapNotNull { key -> target.get(key)?.takeUnless { it.isJsonNull }?.asString }
-                .joinToString(" ")
-            val normalizedTarget = normalizeAddress(targetText)
-            if (normalizedStreet.isBlank() || !normalizedTarget.contains(normalizedStreet)) return@any false
-            val buildings = target.get("buildings")?.takeIf { it.isJsonArray }?.asJsonArray
-                ?.mapNotNull { it.takeUnless { value -> value.isJsonNull }?.asString }
-                .orEmpty()
-            buildings.isEmpty() || selectedBuilding == null || buildings.any { it.equals(selectedBuilding, ignoreCase = true) }
-        } ?: false
+internal enum class ScheduleChange { NONE, PUBLISHED, CHANGED, CANCELLED }
 
-        val entityMatch = interval.get("entities")?.takeIf { it.isJsonArray }?.asJsonArray?.any { entityElement ->
-            if (!entityElement.isJsonObject) return@any false
-            val entity = entityElement.asJsonObject
-            val name = entity.get("name")?.takeUnless { it.isJsonNull }?.asString.orEmpty()
-            normalizeAddress(name).contains(normalizedStreet)
-        } == true
-
-        val groups = status.get("groups")?.takeIf { it.isJsonArray }?.asJsonArray
-        val groupMatch = interval.get("address_scope")?.takeUnless { it.isJsonNull }?.asString == "GROUPS" &&
-            groups?.any { it.isJsonPrimitive && it.asString == selectedGroup } == true
-        if (addressMatch || entityMatch || groupMatch) interval else null
-    }
+/**
+ * Outage hours of the schedule itself that are still ahead or in progress. An accident
+ * is announced on its own, so its hours are not a new schedule.
+ */
+internal fun remainingScheduleHours(card: JsonObject, now: LocalDateTime): List<Pair<Int, Int>> {
+    val date = card.scheduleDate() ?: return emptyList()
+    if (date.isBefore(now.toLocalDate())) return emptyList()
+    return card.array("intervals")
+        .mapNotNull { if (it.isJsonObject && !it.asJsonObject.has("notice_id")) outageMinutes(it.asJsonObject) else null }
+        .filter { date.isAfter(now.toLocalDate()) || it.second > minuteOf(now) }
+        .distinct().sortedBy { it.first }
 }
-
-internal enum class ScheduleChange { NONE, PUBLISHED, CHANGED }
 
 /**
  * Compares only the outage hours that are still ahead or in progress. The start
@@ -330,16 +337,16 @@ internal fun scheduleChange(
     now: LocalDateTime = LocalDateTime.now(KYIV_ZONE)
 ): ScheduleChange {
     val date = new?.scheduleDate() ?: return ScheduleChange.NONE
-    fun remainingHours(section: JsonObject): Set<Pair<Int, Int>> = section.array("intervals")
-        .mapNotNull { if (it.isJsonObject) outageMinutes(it.asJsonObject) else null }
-        .filter { date.isAfter(now.toLocalDate()) || it.second > minuteOf(now) }
-        .toSet()
-
-    val hours = remainingHours(new)
+    if (date.isBefore(now.toLocalDate())) return ScheduleChange.NONE
+    val hours = remainingScheduleHours(new, now)
+    // On a day with only an accident or repair works the schedule is still to come.
+    val known = old?.takeIf { it.scheduleDate() == date }?.let { remainingScheduleHours(it, now) }
+        ?.takeIf { it.isNotEmpty() || old.text("has_schedule") != "false" }
     return when {
-        date.isBefore(now.toLocalDate()) || hours.isEmpty() -> ScheduleChange.NONE
-        old?.scheduleDate() != date -> ScheduleChange.PUBLISHED
-        remainingHours(old) == hours -> ScheduleChange.NONE
-        else -> ScheduleChange.CHANGED
+        known == hours -> ScheduleChange.NONE
+        hours.isNotEmpty() -> if (known == null) ScheduleChange.PUBLISHED else ScheduleChange.CHANGED
+        // Hours may also be missing because they could not be read.
+        !known.isNullOrEmpty() && new.text("has_schedule") == "true" -> ScheduleChange.CANCELLED
+        else -> ScheduleChange.NONE
     }
 }

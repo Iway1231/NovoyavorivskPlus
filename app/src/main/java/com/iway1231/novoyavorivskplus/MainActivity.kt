@@ -184,6 +184,7 @@ private fun noOutagesAheadText(strings: Strings, section: JsonObject): String {
     val status = section.get("status")?.takeIf { it.isJsonPrimitive }?.asString
     return when {
         status == "OFF" -> strings.get(R.string.outage_now)
+        section.get("unconfirmed")?.takeIf { it.isJsonPrimitive }?.asBoolean == true -> strings.get(R.string.state_unconfirmed)
         incomplete -> strings.get(R.string.schedule_incomplete)
         status == "ON" -> strings.get(R.string.no_outages_until_midnight)
         else -> strings.get(R.string.schedule_missing)
@@ -214,6 +215,7 @@ internal fun scheduleSummary(strings: Strings, section: JsonObject?, now: LocalD
     val minuteNow = now.hour * 60 + now.minute
     val current = intervals.firstOrNull { minuteNow in it.first until it.second }
     val next = current ?: intervals.firstOrNull { it.first > minuteNow }
+    if (intervals.any { minuteNow in it.first until it.second && isEndUnknown(section, it.second) }) return strings.get(R.string.outage_now)
     if (current != null) return strings.get(R.string.until_power, formatCountdown(strings, current.second - minuteNow))
     if (next != null) return strings.get(R.string.until_outage, formatCountdown(strings, next.first - minuteNow))
     return noOutagesAheadText(strings, section)
@@ -529,6 +531,9 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                                 Text(strings.displayAddress(location.address), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                                 val summary = scheduleSummary(strings, locationSection, now)
                                 if (summary.isNotBlank()) Text(summary, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
+                                cardNotices(locationSection).filterNot { it.isOver }.forEach { notice ->
+                                    Text("${notice.title}: ${notice.hours}", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                                }
                             }
                             AppIcon(R.drawable.ic_edit, MaterialTheme.colorScheme.primary, 22.dp, stringResource(R.string.rename_address), Modifier.clickable {
                                 editingLocation = location
@@ -1132,7 +1137,7 @@ private fun LocationDetailsScreen(
     }
 }
 /** An address without a name of its own is named by the address itself. */
-private fun SavedLocation.displayName(strings: Strings): String =
+internal fun SavedLocation.displayName(strings: Strings): String =
     if (nickname == address) strings.displayAddress(address) else nickname
 
 private val buildingComparator = compareBy<String> { value ->
@@ -1381,7 +1386,9 @@ internal fun ServiceCard(section: JsonObject, darkTheme: Boolean, today: LocalDa
         isOff -> Color(0xFFFFECEA)
         else -> MaterialTheme.colorScheme.surfaceVariant
     }
+    val notices = cardNotices(section)
     val availabilityLabel = when {
+        isOff && notices.any { it.isOngoing && !it.isPossible } -> notices.first { it.isOngoing && !it.isPossible }.title
         isOn -> stringResource(R.string.service_available)
         isOff -> stringResource(R.string.service_outage)
         else -> stringResource(R.string.service_unknown)
@@ -1418,6 +1425,11 @@ internal fun ServiceCard(section: JsonObject, darkTheme: Boolean, today: LocalDa
                 Spacer(Modifier.height(4.dp))
                 Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            section.get("change_text")?.takeIf { it.isJsonPrimitive }?.asString?.let { change ->
+                Spacer(Modifier.height(4.dp))
+                Text(change, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            notices.forEach { NoticeBox(it) }
             if (id == "electricity") {
                 Spacer(Modifier.height(14.dp))
                 WeeklySchedule(section, today, section.get("_cache_updated_at")?.takeUnless { it.isJsonNull }?.asLong)
@@ -1426,10 +1438,29 @@ internal fun ServiceCard(section: JsonObject, darkTheme: Boolean, today: LocalDa
     }
 }
 
+/** An accident or repair works with the reason, in the words of the operator. */
+@Composable
+private fun NoticeBox(notice: NoticeText) {
+    val background = if (notice.isOver) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.errorContainer
+    val color = if (notice.isOver) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onErrorContainer
+    Spacer(Modifier.height(12.dp))
+    Column(Modifier.fillMaxWidth().background(background, RoundedCornerShape(14.dp)).padding(14.dp)) {
+        Text(notice.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = color)
+        Text(notice.hours, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold, color = color)
+        notice.reason?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = color) }
+        if (notice.isPossible && !notice.isOver) {
+            Spacer(Modifier.height(4.dp))
+            Text(stringResource(R.string.notice_possible), style = MaterialTheme.typography.bodySmall, color = color)
+        }
+    }
+}
+
+/** With an unknown end the outage has no last hour, and the time after it is unknown too. */
 private data class SchedulePeriod(
     val startMinutes: Int,
     val endMinutes: Int,
-    val isOutage: Boolean
+    val isOutage: Boolean,
+    val isEndKnown: Boolean = true
 )
 
 @Composable
@@ -1492,7 +1523,7 @@ private fun WeeklySchedule(section: JsonObject, today: LocalDate, updatedAt: Lon
         val end = intervalMinute(interval.get("to_time")?.takeUnless { it.isJsonNull }?.asString) ?: return@mapNotNull null
         if (end <= start) return@mapNotNull null
         val state = interval.get("status")?.takeUnless { it.isJsonNull }?.asString
-        SchedulePeriod(start, end, isOutage = state != "ON")
+        SchedulePeriod(start, end, isOutage = state != "ON", isEndKnown = !isEndUnknown(section, end))
     }.orEmpty().sortedBy { it.startMinutes }
 
     if (outages.isEmpty()) {
@@ -1512,18 +1543,21 @@ private fun WeeklySchedule(section: JsonObject, today: LocalDate, updatedAt: Lon
 
     val periods = mutableListOf<SchedulePeriod>()
     var cursor = 0
+    var endKnown = true
     outages.forEach { outage ->
         val start = outage.startMinutes.coerceIn(0, 1440)
         val end = outage.endMinutes.coerceIn(0, 1440)
-        if (start > cursor) periods += SchedulePeriod(cursor, start, isOutage = false)
+        if (start > cursor) periods += SchedulePeriod(cursor, start, isOutage = false, isEndKnown = endKnown)
         if (end > cursor) {
-            periods += SchedulePeriod(maxOf(cursor, start), end, outage.isOutage)
+            periods += SchedulePeriod(maxOf(cursor, start), end, outage.isOutage, outage.isEndKnown)
             cursor = end
+            endKnown = outage.isEndKnown
         }
     }
-    if (cursor < 1440) periods += SchedulePeriod(cursor, 1440, isOutage = false)
+    if (cursor < 1440) periods += SchedulePeriod(cursor, 1440, isOutage = false, isEndKnown = endKnown)
 
     periods.forEach { period ->
+        val unknown = !period.isOutage && (incomplete || !period.isEndKnown)
         Row(
             modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1533,20 +1567,21 @@ private fun WeeklySchedule(section: JsonObject, today: LocalDate, updatedAt: Lon
                 Text(
                     when {
                         period.isOutage -> stringResource(R.string.power_outage)
-                        incomplete -> stringResource(R.string.period_unknown)
+                        unknown -> stringResource(R.string.period_unknown)
                         else -> stringResource(R.string.power_expected)
                     },
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (period.isOutage || incomplete) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
+                    color = if (period.isOutage || unknown) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
                 )
                 Text(
-                    "${formatMinute(period.startMinutes)}–${formatMinute(period.endMinutes)}",
+                    if (period.isOutage && !period.isEndKnown) stringResource(R.string.notice_end_unknown, formatMinute(period.startMinutes))
+                    else "${formatMinute(period.startMinutes)}–${formatMinute(period.endMinutes)}",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = if (period.isOutage || incomplete) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary
+                    color = if (period.isOutage || unknown) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary
                 )
             }
-            outageDuration(strings, period.startMinutes, period.endMinutes)?.let { duration ->
+            if (period.isEndKnown) outageDuration(strings, period.startMinutes, period.endMinutes)?.let { duration ->
                 Text(duration, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
