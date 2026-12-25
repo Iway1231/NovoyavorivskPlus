@@ -7,11 +7,11 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** Splits an address into words; "16/2А" and "50-річчя" stay whole. */
+/** Splits an address into words; "16/2А" and "50-річчя" stay whole, "2-А" equals "2А". */
 private fun addressWords(value: String): List<String> =
     Regex("[\\p{L}\\p{N}]+(?:[/-][\\p{L}\\p{N}]+)*")
         .findAll(value.lowercase(Locale.ROOT))
-        .map { it.value }
+        .map { it.value.replace(Regex("(?<=\\d)-(?=\\p{L})"), "") }
         .toList()
 
 /**
@@ -21,6 +21,36 @@ private fun addressWords(value: String): List<String> =
 internal fun isAddressInLocation(address: String, location: String): Boolean {
     val words = addressWords(location)
     return words.isNotEmpty() && addressWords(address).windowed(words.size).any { it == words }
+}
+
+/**
+ * Operators spell street names differently: "А. Шептицького" and "Шептицького Андрея".
+ * The same surname and building may be this address, so water must not be promised there.
+ */
+private fun mayBeSameAddress(address: String, location: String): Boolean {
+    val words = addressWords(address)
+    val street = addressWords(location.substringBefore(", буд.")).lastOrNull { it.length >= 4 } ?: return false
+    val building = addressWords(location.substringAfter(", буд.", "")).firstOrNull()
+    return street in words && (building == null || building == words.last())
+}
+
+/** The card for an address that the notice does not name; the outage itself is not shown as its own. */
+private fun waterSectionElsewhere(strings: Strings, status: JsonObject, locations: List<String>, address: String, now: LocalDateTime): JsonObject {
+    val day = runCatching { LocalDate.parse(status.get("date").asString) }.getOrNull()
+    // An old notice means that the answer is old too.
+    val isCurrent = day != null && !day.isBefore(now.toLocalDate())
+    val waterExpected = isCurrent && locations.none { mayBeSameAddress(address, it) }
+    return JsonObject().apply {
+        addProperty("id", "water")
+        addProperty("label", strings.get(R.string.service_water))
+        addProperty("status", if (waterExpected) "ON" else "UNKNOWN")
+        addProperty("title", strings.get(if (waterExpected) R.string.water_expected else R.string.state_unconfirmed))
+        addProperty("subtitle", strings.get(R.string.water_elsewhere, locations.joinToString(", ") { strings.displayAddress(it) }))
+        add("date", com.google.gson.JsonNull.INSTANCE)
+        add("intervals", JsonArray())
+        status.get("source")?.let { add("source", it.deepCopy()) }
+        status.get("channel")?.let { add("channel", it.deepCopy()) }
+    }
 }
 
 internal fun waterSectionFromStatus(
@@ -33,7 +63,11 @@ internal fun waterSectionFromStatus(
     val locationValues = status.get("locations")?.takeIf { it.isJsonArray }?.asJsonArray
         ?.mapNotNull { it.takeUnless { value -> value.isJsonNull }?.asString }
         .orEmpty()
-    if (locationValues.isNotEmpty() && locationValues.none { isAddressInLocation(selectedAddress, it) }) return null
+    if (locationValues.isNotEmpty() && locationValues.none { isAddressInLocation(selectedAddress, it) }) {
+        // Without a chosen address there is nothing to compare the notice with.
+        return if (selectedAddress.isBlank()) null
+        else waterSectionElsewhere(strings, status, locationValues, selectedAddress, now)
+    }
     val date = status.get("date")?.takeUnless { it.isJsonNull }?.asString
     val from = status.get("from_time")?.takeUnless { it.isJsonNull }?.asString
     val to = status.get("to_time")?.takeUnless { it.isJsonNull }?.asString

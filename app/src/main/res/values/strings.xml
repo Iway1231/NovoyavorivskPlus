@@ -16,6 +16,8 @@
     <string name="add_address">Додати адресу</string>
     <string name="my_address">МОЯ АДРЕСА</string>
     <string name="change_address">Змінити адресу</string>
+    <string name="rename_address">Змінити назву адреси</string>
+    <string name="delete_address">Видалити адресу</string>
     <string name="outage_group">ГРУПА ВІДКЛЮЧЕНЬ</string>
     <string name="updating_data">Оновлюємо дані…</string>
     <string name="address_name">Назва адреси</string>
@@ -125,6 +127,7 @@
     <string name="water_waiting">Очікується оновлення даних водоканалу</string>
     <string name="water_planned">Заплановано відключення</string>
     <string name="water_planned_on">Заплановано відключення на %1$s</string>
+    <string name="water_elsewhere">Повідомлення про відключення стосується інших адрес: %1$s</string>
     <string name="water_time">Час: %1$s–%2$s</string>
     <string name="water_until">До %1$s</string>
     <string name="water_from">З %1$s, час відновлення невідомий</string>
