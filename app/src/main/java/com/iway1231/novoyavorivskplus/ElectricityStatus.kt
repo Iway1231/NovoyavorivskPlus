@@ -7,8 +7,9 @@ import com.google.gson.JsonObject
 import java.time.LocalDate
 import java.time.LocalDateTime
 
-private const val LOE_PREFIX = "loe:"
 internal const val INCOMPLETE_SCHEDULE_NOTE = "Графік прочитано не повністю, можливі ще відключення"
+/** A reported outage has no end time, so an old report must not keep the card OFF. */
+private const val LOE_ACTIVE_OUTAGE_MAX_AGE_MS = 60 * 60 * 1000L
 private val HOURS = Regex("^\\s*(\\d{1,2}:\\d{2})\\s*-\\s*(\\d{1,2}:\\d{2})\\s*$")
 
 /** OFF and ON say what the schedule promises for this minute, not a measured state. */
@@ -70,6 +71,7 @@ internal fun addressSpecificElectricity(
     result.add("details", JsonArray())
     // The answer below comes from the general status, not from this section.
     result.remove("source_available")
+    if (selectedGroup.startsWith(LOE_PREFIX)) return loeElectricity(groupSection, result, now)
     if (status == null) {
         result.addProperty("status", "UNKNOWN")
         result.addProperty("title", "Не вдалося перевірити відключення")
@@ -77,12 +79,7 @@ internal fun addressSpecificElectricity(
         return result
     }
 
-    val scheduled = if (selectedGroup.startsWith(LOE_PREFIX)) {
-        loeScheduleIntervals(groupSection, status, selectedGroup)
-    } else {
-        groupIntervals(status, selectedGroup)
-    }
-    val intervals = (findAddressOutages(status, selectedAddress, selectedGroup) + scheduled)
+    val intervals = (findAddressOutages(status, selectedAddress, selectedGroup) + groupIntervals(status, selectedGroup))
         .distinctBy { it.text("from_time") to it.text("to_time") }
     val apiActualStatus = listOf("actual_status", "current_status", "power_status", "status")
         .mapNotNull { status.text(it) }
@@ -103,15 +100,9 @@ internal fun addressSpecificElectricity(
             result.addProperty("subtitle", "Для вибраної адреси зараз триває відключення")
         }
         ElectricityState.ON -> {
-            val next = intervals.filter { (outageMinutes(it)?.first ?: -1) > minuteOf(now) }
-                .minByOrNull { outageMinutes(it)!!.first }
             result.addProperty("has_outage", false)
             result.addProperty("title", "Світло має бути")
-            result.addProperty(
-                "subtitle",
-                if (next != null) "Наступне відключення: ${next.text("from_time")}–${next.text("to_time")}"
-                else "За графіком відключень не заплановано до кінця доби"
-            )
+            result.addProperty("subtitle", nextOutageText(intervals, now))
         }
         ElectricityState.UNKNOWN -> {
             result.add("has_outage", JsonNull.INSTANCE)
@@ -128,6 +119,88 @@ internal fun addressSpecificElectricity(
     return result
 }
 
+private fun nextOutageText(intervals: List<JsonObject>, now: LocalDateTime): String {
+    val next = intervals.filter { (outageMinutes(it)?.first ?: -1) > minuteOf(now) }
+        .minByOrNull { outageMinutes(it)!!.first }
+    return if (next != null) "Наступне відключення: ${next.text("from_time")}–${next.text("to_time")}"
+    else "За графіком відключень не заплановано до кінця доби"
+}
+
+/**
+ * Builds the card of a Lvivoblenergo address from its own section: the general
+ * status is published by Naftogaz and says nothing about these addresses.
+ * The section may come from the cache, so the state is worked out for [now].
+ */
+private fun loeElectricity(section: JsonObject, result: JsonObject, now: LocalDateTime): JsonObject {
+    val source = section.get("source")?.takeIf { it.isJsonObject }?.asJsonObject
+    val updatedAt = section.text("_cache_updated_at")?.toLongOrNull()
+    val isRecent = updatedAt == null ||
+        now.atZone(KYIV_ZONE).toInstant().toEpochMilli() - updatedAt < LOE_ACTIVE_OUTAGE_MAX_AGE_MS
+    val reportedOutage = source?.text("disconnection_task").toBoolean()
+    val intervals = hoursToIntervals(section.array("outages"))
+    val isToday = section.scheduleDate() == now.toLocalDate()
+    // Without hours only the API knows whether the group is in the schedule. A
+    // reported outage makes the status OFF even when it is not.
+    val coversGroup = intervals.isNotEmpty() ||
+        (!reportedOutage && evaluateElectricityState(section.text("status")) != ElectricityState.UNKNOWN)
+    val offBySchedule = isToday &&
+        intervals.any { interval -> outageMinutes(interval)?.let { minuteOf(now) in it.first until it.second } == true }
+    val state = when {
+        (reportedOutage && isRecent) || offBySchedule -> ElectricityState.OFF
+        isToday && coversGroup -> ElectricityState.ON
+        else -> ElectricityState.UNKNOWN
+    }
+    result.addProperty("status", state.name)
+    when (state) {
+        ElectricityState.OFF -> {
+            result.addProperty("has_outage", true)
+            result.addProperty("title", "Зараз є відключення")
+            result.addProperty(
+                "subtitle",
+                if (offBySchedule) "Для вибраної адреси зараз триває відключення"
+                else "Львівобленерго повідомляє про відключення поза графіком"
+            )
+        }
+        ElectricityState.ON -> {
+            result.addProperty("has_outage", false)
+            result.addProperty("title", "Світло має бути")
+            result.addProperty("subtitle", nextOutageText(intervals, now))
+        }
+        ElectricityState.UNKNOWN -> {
+            result.add("has_outage", JsonNull.INSTANCE)
+            val (title, subtitle) = when {
+                section.text("source_available") == "false" ->
+                    "Не вдалося перевірити відключення" to "Дані Львівобленерго тимчасово недоступні"
+                source?.text("error") != null ->
+                    "Адресу не знайдено" to "Видаліть адресу та додайте її ще раз"
+                else -> "Поточний стан не підтверджено" to "Немає актуального графіка для цієї адреси"
+            }
+            result.addProperty("title", title)
+            result.addProperty("subtitle", subtitle)
+        }
+    }
+    // A date without a schedule of this group would read as a day without outages.
+    if (!coversGroup) result.add("date", JsonNull.INSTANCE)
+    result.add("intervals", JsonArray().apply { intervals.forEach { add(it) } })
+    return result
+}
+
+/**
+ * Keeps the hours that are already known when Lvivoblenergo did not answer, so
+ * a short failure does not remove today's schedule and its reminders.
+ */
+internal fun keepKnownLoeSchedule(fresh: JsonObject, old: JsonObject?, today: LocalDate = LocalDate.now(KYIV_ZONE)) {
+    val source = fresh.get("source")?.takeIf { it.isJsonObject }?.asJsonObject
+    val oldDate = old?.scheduleDate() ?: return
+    if (fresh.scheduleDate() != null || source?.text("error") != null || oldDate.isBefore(today)) return
+    val outages = old.array("outages")
+    val oldStatus = old.text("status")
+    if (outages.isEmpty() && oldStatus != "ON") return
+    fresh.add("date", old.get("date").deepCopy())
+    fresh.add("outages", JsonArray().apply { outages.forEach { add(it.deepCopy()) } })
+    if (outages.isEmpty() && fresh.text("status") != "OFF") fresh.addProperty("status", "ON")
+}
+
 private fun evaluateScheduledState(
     status: JsonObject,
     intervals: List<JsonObject>,
@@ -139,8 +212,6 @@ private fun evaluateScheduledState(
     if (intervals.any { interval -> outageMinutes(interval)?.let { minuteOf(now) in it.first until it.second } == true }) {
         return ElectricityState.OFF
     }
-    // The general status is published by Naftogaz and does not cover LOE groups.
-    if (selectedGroup.startsWith(LOE_PREFIX)) return ElectricityState.UNKNOWN
     val coversGroup = when (status.text("type")) {
         "DAILY_STATUS", "PLANNED_OUTAGE" -> true
         // The API marks a group it could not read from the schedule as UNKNOWN.
@@ -176,7 +247,8 @@ private fun hoursToIntervals(hours: List<JsonElement>): List<JsonObject> = hours
     val match = value.takeIf { it.isJsonPrimitive }?.asString?.let(HOURS::matchEntire) ?: return@mapNotNull null
     JsonObject().apply {
         addProperty("from_time", match.groupValues[1])
-        addProperty("to_time", match.groupValues[2])
+        // Midnight at the end of an outage is the end of this day.
+        addProperty("to_time", match.groupValues[2].let { if (it == "00:00") "24:00" else it })
         addProperty("status", "OFF")
     }
 }
@@ -222,18 +294,6 @@ private fun findAddressOutages(status: JsonObject?, selectedAddress: String, sel
             groups?.any { it.isJsonPrimitive && it.asString == selectedGroup } == true
         if (addressMatch || entityMatch || groupMatch) interval else null
     }
-}
-
-/** Converts the current LOE schedule shapes into the interval shape used by WeeklySchedule. */
-private fun loeScheduleIntervals(section: JsonObject, status: JsonObject?, selectedGroup: String): List<JsonObject> {
-    if (!selectedGroup.startsWith("loe:")) return emptyList()
-    val raw = section.get("outages")?.takeIf { it.isJsonArray }?.asJsonArray?.toList()
-        ?: status?.get("groups")?.takeIf { it.isJsonObject }
-            ?.asJsonObject?.get(selectedGroup.removePrefix("loe:"))
-            ?.takeIf { it.isJsonObject }?.asJsonObject
-            ?.get("outages")?.takeIf { it.isJsonArray }?.asJsonArray?.toList()
-        ?: emptyList()
-    return hoursToIntervals(raw)
 }
 
 internal enum class ScheduleChange { NONE, PUBLISHED, CHANGED }

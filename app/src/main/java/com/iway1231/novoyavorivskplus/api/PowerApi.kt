@@ -44,6 +44,9 @@ interface PowerApi {
     @GET("api/v1/mobile/home")
     suspend fun getMobileHome(
         @Query("operator") operator: String = "naftogaz",
-        @Query("group") group: String = "2.1"
+        @Query("group") group: String? = "2.1",
+        @Query("city") city: String? = null,
+        @Query("street") street: String? = null,
+        @Query("building") building: String? = null
     ): JsonObject
 }

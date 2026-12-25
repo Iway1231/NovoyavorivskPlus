@@ -145,24 +145,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class SavedLocation(val groupId: String, val address: String, val nickname: String = address, val groupLabel: String = groupId)
-
-private fun loadSavedLocations(preferences: android.content.SharedPreferences): List<SavedLocation> {
-    val stored = preferences.getString("saved_locations", "").orEmpty()
-    val parsed = stored.split("||").mapNotNull { item ->
-        val parts = item.split("::", limit = 4)
-        if (parts.size >= 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) SavedLocation(parts[0], parts[1], parts.getOrNull(2).orEmpty().ifBlank { parts[1] }, parts.getOrNull(3).orEmpty().ifBlank { parts[0] }) else null
-    }
-    if (parsed.isNotEmpty()) return parsed
-    val oldAddress = preferences.getString("selected_address", "").orEmpty()
-    val oldGroup = preferences.getString("naftogaz_group", "").orEmpty()
-    return if (oldAddress.isNotBlank() && oldGroup.isNotBlank()) listOf(SavedLocation(oldGroup, oldAddress, oldAddress, oldGroup)) else emptyList()
-}
-
-private fun saveLocations(preferences: android.content.SharedPreferences, locations: List<SavedLocation>) {
-    preferences.edit().putString("saved_locations", locations.joinToString("||") { "${it.groupId}::${it.address}::${it.nickname}" }).apply()
-}
-
 private fun scheduleSummary(section: JsonObject?, now: LocalDateTime = LocalDateTime.now(KYIV_ZONE)): String {
     if (section == null) return ""
     if (section.get("source_available")?.takeUnless { it.isJsonNull }?.asBoolean == false) return "Немає актуального графіка"
@@ -206,9 +188,6 @@ private fun formatCountdown(minutes: Int): String {
 private const val CACHE_REFRESH_MS = 10 * 60 * 1000L
 private const val LINKEDIN_URL = "https://www.linkedin.com/in/ivan-demian-tuchapets-633083158/?isSelfProfile=true"
 
-private fun cachedJson(preferences: android.content.SharedPreferences, key: String): JsonObject? =
-    runCatching { preferences.getString(key, null)?.let { JsonParser.parseString(it).asJsonObject } }.getOrNull()
-
 @Composable
 internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.iway1231.novoyavorivskplus.api.PowerApi = ApiClient.api, preferencesName: String = "settings", scheduleNotifications: Boolean = true) {
     val context = LocalContext.current
@@ -234,10 +213,8 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
     var detailLocation by remember { mutableStateOf<SavedLocation?>(null) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
-    suspend fun loadHome(group: String, forceRefresh: Boolean = false, allowNetwork: Boolean = true) {
-        val isLoe = group.startsWith("loe:")
-        val apiGroup = group.removePrefix("loe:")
-        val cacheId = (if (isLoe) "loe_" else "naftogaz_") + apiGroup.replace(".", "_")
+    suspend fun loadHome(group: String, address: String = selectedAddress, forceRefresh: Boolean = false, allowNetwork: Boolean = true) {
+        val cacheId = homeCacheId(group, address)
         home = null
         cachedJson(preferences, "cache_home_$cacheId")?.let { cachedHome ->
             val cachedTime = preferences.getLong("cache_home_time_$cacheId", 0L)
@@ -253,7 +230,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
         cachedJson(preferences, "cache_power")?.let { powerStatus = it }
         cachedJson(preferences, "cache_water")?.let { cachedWater ->
             waterStatus = cachedWater
-            home?.let { mergeWaterSection(it, cachedWater, selectedAddress) }
+            home?.let { mergeWaterSection(it, cachedWater, address) }
         }
         loadingHome = home == null
         val cachedHomeTime = preferences.getLong("cache_home_time_$cacheId", 0L)
@@ -265,7 +242,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
             loadingHome = false
         } else if (allowNetwork) try {
             val freshHome = ApiClient.withTransientRetry {
-                api.getMobileHome(operator = if (isLoe) "loe" else "naftogaz", group = apiGroup)
+                api.getHomeFor(group, address)
             }
             val cachedWaterTime = preferences.getLong("cache_water_time", 0L)
             val waterCacheIsFresh = !forceRefresh && cachedWaterTime > 0L &&
@@ -277,11 +254,12 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                         .putLong("cache_water_time", System.currentTimeMillis()).apply()
                 }
             }
-            mergeWaterSection(freshHome, waterStatus, selectedAddress)
+            mergeWaterSection(freshHome, waterStatus, address)
             val updatedAt = System.currentTimeMillis()
-            freshHome.getAsJsonArray("sections")?.firstOrNull {
-                it.isJsonObject && it.asJsonObject.get("id")?.asString == "electricity"
-            }?.asJsonObject?.addProperty("_cache_updated_at", updatedAt)
+            electricitySection(freshHome)?.let { section ->
+                if (group.startsWith(LOE_PREFIX)) keepKnownLoeSchedule(section, electricitySection(home))
+                section.addProperty("_cache_updated_at", updatedAt)
+            }
             home = freshHome
             preferences.edit().remove("cache_home_old_$cacheId")
                 .putString("cache_home_$cacheId", freshHome.toString())
@@ -302,19 +280,18 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                 powerStatus
             }
         }
-        val electricitySection = home?.getAsJsonArray("sections")?.firstOrNull {
-            it.isJsonObject && it.asJsonObject.get("id")?.asString == "electricity"
-        }?.asJsonObject
-        if (electricitySection != null) {
-            val preparedSection = addressSpecificElectricity(electricitySection, powerStatus, selectedAddress, group)
-            if (scheduleNotifications) OutageNotificationScheduler.schedule(context, preparedSection, selectedAddress)
+        val loadedSection = electricitySection(home)
+        if (loadedSection != null) {
+            val preparedSection = addressSpecificElectricity(loadedSection, powerStatus, address, group)
+            if (scheduleNotifications) OutageNotificationScheduler.schedule(context, preparedSection, address)
         }
         loadingHome = false
     }
 
     suspend fun refreshAllGroups(forceRefresh: Boolean = false) {
-        val groupIds = (savedLocations.map { it.groupId } + selectedGroup).filter { it.isNotBlank() }.distinct()
-        groupIds.forEach { groupId -> loadHome(groupId, forceRefresh = forceRefresh) }
+        val targets = (savedLocations.map { it.groupId to it.address } + (selectedGroup to selectedAddress))
+            .filter { it.first.isNotBlank() }.distinctBy { homeCacheId(it.first, it.second) }
+        targets.forEach { (group, address) -> loadHome(group, address, forceRefresh = forceRefresh) }
         if (selectedGroup.isNotBlank()) loadHome(selectedGroup, allowNetwork = false)
     }
     LaunchedEffect(Unit) {
@@ -349,11 +326,10 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
             powerStatus = powerStatus,
             loading = loadingHome,
             error = error,
-            onRetry = { scope.launch { loadHome(location.groupId, forceRefresh = true) } },
+            onRetry = { scope.launch { loadHome(location.groupId, location.address, forceRefresh = true) } },
             darkTheme = darkTheme,
             cacheUpdatedAt = detailLocation?.let { item ->
-                val cacheId = (if (item.groupId.startsWith("loe:")) "loe_" else "naftogaz_") + item.groupId.removePrefix("loe:").replace(".", "_")
-                preferences.getLong("cache_home_time_$cacheId", 0L).takeIf { it > 0L }
+                preferences.getLong("cache_home_time_${homeCacheId(item.groupId, item.address)}", 0L).takeIf { it > 0L }
             },
             onBack = { detailLocation = null; showDetails = false }
         )
@@ -408,11 +384,9 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                         Text("+ Додати", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { addressDialogOpen = true })
                     }
                     Spacer(Modifier.height(10.dp))
-                    savedLocations.forEach { location ->                        val locationCacheId = (if (location.groupId.startsWith("loe:")) "loe_" else "naftogaz_") + location.groupId.removePrefix("loe:").replace(".", "_")
-                        val locationHome = cachedJson(preferences, "cache_home_$locationCacheId")
-                        val locationSection = locationHome?.getAsJsonArray("sections")?.firstOrNull {
-                            it.isJsonObject && it.asJsonObject.get("id")?.asString == "electricity"
-                        }?.asJsonObject?.let {
+                    savedLocations.forEach { location ->
+                        val locationHome = cachedJson(preferences, "cache_home_${homeCacheId(location.groupId, location.address)}")
+                        val locationSection = electricitySection(locationHome)?.let {
                             addressSpecificElectricity(it, powerStatus, location.address, location.groupId)
                         }
                         Row(Modifier.fillMaxWidth().clickable {
@@ -420,7 +394,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                             selectedAddress = location.address
                             showDetails = true
                             detailLocation = location
-                            scope.launch { loadHome(location.groupId) }
+                            scope.launch { loadHome(location.groupId, location.address) }
                         }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(if (location.address == selectedAddress) "●" else "○", color = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.padding(horizontal = 5.dp))
@@ -652,7 +626,7 @@ private fun LoeAddressDialog(
                                         !gav.isNullOrBlank() -> "ГАВ $gav"
                                         else -> group
                                     }
-                                    onAddressSelected(group, "$city, $street, буд. $item", groupLabel)
+                                    onAddressSelected(group, loeAddressText(city, street, item), groupLabel)
                                 }
                             }, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) { Text(item) }
                         }
