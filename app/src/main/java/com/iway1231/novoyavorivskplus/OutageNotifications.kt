@@ -14,41 +14,46 @@ import com.google.gson.JsonObject
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 
+private val REMINDER_TIME: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+
 class OutageNotificationReceiver : BroadcastReceiver() {
     companion object {
+        internal const val EXTRA_ADDRESS = "address"
+        internal const val EXTRA_START = "start"
+        internal const val EXTRA_START_MILLIS = "start_millis"
+        internal const val EXTRA_NOTIFICATION_ID = "notification_id"
+
         fun showTest(context: Context) {
+            val start = LocalDateTime.now(KYIV_ZONE).plusMinutes(30)
             val intent = Intent(context, OutageNotificationReceiver::class.java)
-                .putExtra("minutes_before", 10)
-                .putExtra("address", "Тестова адреса")
-                .putExtra("start", "тест")
-                .putExtra("notification_id", 900001)
+                .putExtra(EXTRA_ADDRESS, context.getString(R.string.reminder_test_address))
+                .putExtra(EXTRA_START, start.format(REMINDER_TIME))
+                .putExtra(EXTRA_NOTIFICATION_ID, 900001)
             context.sendBroadcast(intent)
         }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
-        val minutes = intent.getIntExtra("minutes_before", 0)
-        val address = intent.getStringExtra("address").orEmpty()
-        val start = intent.getStringExtra("start").orEmpty()
+        // Android may deliver an alarm late, even after the outage has started.
+        // Alarms set by version 1.0.3 carry no start in milliseconds.
+        if (System.currentTimeMillis() >= intent.getLongExtra(EXTRA_START_MILLIS, Long.MAX_VALUE)) return
         val channelId = "outage_notifications"
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
-                NotificationChannel(channelId, "Відключення світла", NotificationManager.IMPORTANCE_HIGH)
+                NotificationChannel(channelId, context.getString(R.string.reminder_channel_name), NotificationManager.IMPORTANCE_HIGH)
             )
         }
-        val title = "Наближається відключення світла"
-        val text = if (address.isBlank()) {
-            "Через $minutes хв — початок о $start"
-        } else {
-            "$address: через $minutes хв — початок о $start"
-        }
+        // The clock time stays right however late the reminder is shown or read.
+        val title = context.getString(R.string.reminder_title, intent.getStringExtra(EXTRA_START).orEmpty())
+        val text = intent.getStringExtra(EXTRA_ADDRESS).orEmpty()
+            .ifBlank { context.getString(R.string.reminder_no_address) }
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(context, channelId)
         } else {
             Notification.Builder(context)
         }
-        manager.notify(intent.getIntExtra("notification_id", 0), builder
+        manager.notify(intent.getIntExtra(EXTRA_NOTIFICATION_ID, 0), builder
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle(title)
             .setContentText(text)
@@ -68,6 +73,11 @@ internal data class OutageReminder(val start: LocalDateTime, val lead: Int, val 
     /** Built from the start and the lead, so the same reminder keeps its id. */
     val id: Int get() = (start.atZone(KYIV_ZONE).toEpochSecond() / 60).toInt() * LEAD_SLOTS + REMINDER_LEADS.indexOf(lead)
 
+    val startMillis: Long get() = start.atZone(KYIV_ZONE).toInstant().toEpochMilli()
+
+    /** The same for all leads: a later reminder replaces the earlier one with the same text. */
+    val notificationId: Int get() = id / LEAD_SLOTS
+
     companion object {
         private const val LEAD_SLOTS = 4
 
@@ -76,12 +86,16 @@ internal data class OutageReminder(val start: LocalDateTime, val lead: Int, val 
     }
 }
 
-/** Reminders that are still ahead for every place, given with its electricity card. */
+/**
+ * Reminders of every outage that has not started yet, for all places given with
+ * their electricity cards. Some may be past their trigger: Android can still be
+ * holding such an alarm.
+ */
 internal fun planReminders(cards: List<Pair<String, JsonObject>>, now: LocalDateTime): List<OutageReminder> =
     cards.flatMap { (place, card) -> outageStarts(card).map { it to place } }
         .groupBy({ it.first }, { it.second })
         .flatMap { (start, places) -> REMINDER_LEADS.map { OutageReminder(start, it, places.distinct()) } }
-        .filter { it.trigger.isAfter(now) }
+        .filter { it.start.isAfter(now) }
 
 /** Hours that overlap or follow each other are one outage, so only its start counts. */
 private fun outageStarts(card: JsonObject): List<LocalDateTime> {
@@ -116,17 +130,16 @@ object OutageNotificationScheduler {
         val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
         val newIds = reminders.map { it.id }.toSet()
-        // Android may deliver an alarm a little late, so one whose time has come is left alone.
-        val outdated = savedIds(preferences, PREF_IDS)
-            .filter { it !in newIds && OutageReminder.triggerMillis(it) > System.currentTimeMillis() }
+        // Also cancels a late alarm of an outage that is no longer in the schedule.
+        val outdated = savedIds(preferences, PREF_IDS).filter { it !in newIds }
         (outdated + savedIds(preferences, OLD_PREF_IDS)).forEach { cancel(context, alarm, it) }
 
-        reminders.forEach { reminder ->
+        reminders.filter { it.trigger.isAfter(now) }.forEach { reminder ->
             val intent = Intent(context, OutageNotificationReceiver::class.java)
-                .putExtra("minutes_before", reminder.lead)
-                .putExtra("address", reminder.places.joinToString(", "))
-                .putExtra("start", reminder.start.format(DateTimeFormatter.ofPattern("HH:mm")))
-                .putExtra("notification_id", reminder.id)
+                .putExtra(OutageNotificationReceiver.EXTRA_ADDRESS, reminder.places.joinToString(", "))
+                .putExtra(OutageNotificationReceiver.EXTRA_START, reminder.start.format(REMINDER_TIME))
+                .putExtra(OutageNotificationReceiver.EXTRA_START_MILLIS, reminder.startMillis)
+                .putExtra(OutageNotificationReceiver.EXTRA_NOTIFICATION_ID, reminder.notificationId)
             val pending = PendingIntent.getBroadcast(
                 context, reminder.id, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE

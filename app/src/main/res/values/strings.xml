@@ -1,3 +1,8 @@
 <resources>
     <string name="app_name">Новояворівськ+</string>
+    <string name="reminder_channel_name">Відключення світла</string>
+    <!-- %1$s is a clock time, such as 16:30 -->
+    <string name="reminder_title">Відключення світла о %1$s</string>
+    <string name="reminder_no_address">За графіком відключень</string>
+    <string name="reminder_test_address">Тестова адреса</string>
 </resources>
