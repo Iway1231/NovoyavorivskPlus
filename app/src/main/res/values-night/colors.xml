@@ -3,6 +3,6 @@
     <color name="widget_background">#FF171717</color>
     <color name="widget_text">#FFF5F5F5</color>
     <color name="widget_muted">#FFA6A6A6</color>
-    <color name="widget_on">#FF66D17A</color>
-    <color name="widget_off">#FFFF7A70</color>
+    <color name="widget_on">#FFFF9D28</color>
+    <color name="widget_off">#FFF5F5F5</color>
 </resources>

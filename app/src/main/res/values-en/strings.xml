@@ -169,13 +169,17 @@
     <string name="widget_no_more_today">No more outages today</string>
     <string name="widget_incomplete">Schedule only partly read</string>
     <string name="widget_no_schedule">No current schedule</string>
-    <string name="widget_updated">Updated: %1$s</string>
+    <string name="widget_updated">Updated at %1$s</string>
+    <string name="widget_updated_yesterday">Updated yesterday at %1$s</string>
+    <string name="widget_updated_on">Updated %1$s at %2$s</string>
+    <string name="widget_outage">Outage</string>
+    <string name="widget_outage_tomorrow">Outage tomorrow</string>
+    <string name="widget_no_state_now">No data for now</string>
     <string name="widget_no_address">No address</string>
     <string name="widget_add_address">Add one in the app</string>
     <string name="widget_choose_address">Tap to choose</string>
     <string name="widget_settings_title">Address for the widget</string>
-    <string name="widget_preview_name">Home</string>
-    <string name="widget_preview_detail">Outage 17:00–19:30</string>
+    <string name="widget_preview_name">Example: Home</string>
 
     <!-- Monday first -->
     <string-array name="weekdays_short">
