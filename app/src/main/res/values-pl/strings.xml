@@ -149,12 +149,12 @@
 
     <!-- Monday first -->
     <string-array name="weekdays_short">
-        <item>pon.</item>
-        <item>wt.</item>
-        <item>śr.</item>
-        <item>czw.</item>
-        <item>pt.</item>
-        <item>sob.</item>
-        <item>niedz.</item>
+        <item>Pn</item>
+        <item>Wt</item>
+        <item>Śr</item>
+        <item>Cz</item>
+        <item>Pt</item>
+        <item>So</item>
+        <item>Nd</item>
     </string-array>
 </resources>
