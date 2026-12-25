@@ -21,9 +21,14 @@
     <string name="address_name">Address name</string>
     <string name="address_name_hint">For example: Cottage or My home</string>
     <string name="retry">Try again</string>
-    <string name="error_no_connection">Cannot reach the server. Check your internet connection</string>
-    <string name="error_load_data">Could not load the data</string>
-    <string name="error_load_groups">Could not load the list of groups</string>
+    <string name="error_offline">You seem to be offline. Check Wi-Fi or mobile data.</string>
+    <string name="error_timeout">The server is taking too long to answer. Your internet may be slow.</string>
+    <string name="error_no_connection">Could not connect to the server. Check your internet or try again a little later.</string>
+    <string name="error_server">The server is temporarily down. Try again a little later.</string>
+    <string name="error_schedule_not_published">Today’s schedule has not been published yet.</string>
+    <string name="error_unexpected">Could not get the data. Try again a little later.</string>
+    <string name="error_showing_saved">Showing saved data for now.</string>
+    <string name="server_restarting">The server is updating, please wait up to half a minute…</string>
 
     <!-- Adding an address -->
     <string name="choose_settlement">Choose a town or village</string>
