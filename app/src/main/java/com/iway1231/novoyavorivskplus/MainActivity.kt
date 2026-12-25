@@ -144,6 +144,7 @@ class MainActivity : ComponentActivity() {
                         preferences.edit().putBoolean("dark_theme", darkTheme).putBoolean("dark_theme_user_set", true).apply()
                     }, onSelectLanguage = { language ->
                         saveLanguage(preferences, language)
+                        ElectricityWidget.updateAll(this)
                         recreate()
                     })
                 }
@@ -340,6 +341,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
         }
         if (allowNetwork) serverRestarting = false
         if (scheduleNotifications) OutageNotificationScheduler.rescheduleAll(context, preferences)
+        ElectricityWidget.updateAll(context)
         loadingHome = false
     }
 
@@ -527,6 +529,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                                 savedLocations = updated
                                 saveLocations(preferences, updated)
                                 if (scheduleNotifications) OutageNotificationScheduler.rescheduleAll(context, preferences)
+                                ElectricityWidget.updateAll(context)
                                 if (location.address == selectedAddress) {
                                     val next = updated.firstOrNull()
                                     selectedAddress = next?.address.orEmpty()
@@ -668,6 +671,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                     }
                     saveLocations(preferences, savedLocations)
                     if (scheduleNotifications) OutageNotificationScheduler.rescheduleAll(context, preferences)
+                    ElectricityWidget.updateAll(context)
                     editingLocation = null
                 }) { Text(stringResource(R.string.save)) }
             },

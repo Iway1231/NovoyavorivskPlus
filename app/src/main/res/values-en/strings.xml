@@ -154,6 +154,26 @@
     <string name="update_later">Not now</string>
     <string name="update_open">Download</string>
 
+    <!-- Home screen widget -->
+    <string name="widget_label">Power status</string>
+    <string name="widget_description">Whether power should be on by schedule, and the next outage</string>
+    <string name="widget_unknown">Status unknown</string>
+    <string name="widget_off_until">Back at %1$s</string>
+    <string name="widget_off_at_least_until">Until at least %1$s</string>
+    <string name="widget_off_without_end">Return time unknown</string>
+    <string name="widget_next_outage">Outage %1$s–%2$s</string>
+    <string name="widget_next_outage_tomorrow">Outage tomorrow %1$s–%2$s</string>
+    <string name="widget_no_more_today">No more outages today</string>
+    <string name="widget_incomplete">Schedule only partly read</string>
+    <string name="widget_no_schedule">No current schedule</string>
+    <string name="widget_updated">Updated: %1$s</string>
+    <string name="widget_no_address">No address</string>
+    <string name="widget_add_address">Add one in the app</string>
+    <string name="widget_choose_address">Tap to choose</string>
+    <string name="widget_settings_title">Address for the widget</string>
+    <string name="widget_preview_name">Home</string>
+    <string name="widget_preview_detail">Outage 17:00–19:30</string>
+
     <!-- Monday first -->
     <string-array name="weekdays_short">
         <item>Mon</item>
