@@ -136,6 +136,9 @@
     <!-- %1$s is a clock time, such as 16:30 -->
     <string name="reminder_title">Відключення світла о %1$s</string>
     <string name="reminder_no_address">За графіком відключень</string>
+    <string name="exact_reminders_title">Точні нагадування</string>
+    <string name="exact_reminders_text">Зараз Android може показувати нагадування про відключення із затримкою. Щоб вони приходили вчасно, увімкніть для застосунку дозвіл «Будильники й нагадування» в налаштуваннях телефону.</string>
+    <string name="open_settings">Відкрити налаштування</string>
     <string name="reminder_test_address">Тестова адреса</string>
     <string name="new_schedules_channel">Нові графіки: %1$s</string>
     <string name="schedule_changed_title">Увага: графік змінився</string>

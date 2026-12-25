@@ -19,6 +19,11 @@ import java.util.concurrent.atomic.AtomicBoolean
  * the cache and the next alarm retries it, so temporary API downtime is harmless. */
 class BackgroundRefreshReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
+        if (intent?.action == AlarmManager.ACTION_SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED) {
+            // Replaces the planned reminders with exact ones, without the network.
+            OutageNotificationScheduler.rescheduleAll(context, context.getSharedPreferences("settings", Context.MODE_PRIVATE))
+            return
+        }
         if (intent?.action == Intent.ACTION_BOOT_COMPLETED || intent?.action == ACTION_REFRESH || intent?.action == null) {
             schedule(context)
             val pending = goAsync()

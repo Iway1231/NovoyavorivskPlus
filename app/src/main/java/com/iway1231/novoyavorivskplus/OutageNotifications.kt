@@ -146,9 +146,28 @@ object OutageNotificationScheduler {
                 context, reminder.id, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, OutageReminder.triggerMillis(reminder.id), pending)
+            setAlarm(alarm, OutageReminder.triggerMillis(reminder.id), pending)
         }
         preferences.edit().remove(OLD_PREF_IDS).putStringSet(PREF_IDS, newIds.map { it.toString() }.toSet()).apply()
+    }
+
+    /** False when Android may delay reminders until the user allows exact alarms in its settings. */
+    fun canBeExact(context: Context): Boolean =
+        canBeExact(context.getSystemService(Context.ALARM_SERVICE) as AlarmManager)
+
+    private fun canBeExact(alarm: AlarmManager): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarm.canScheduleExactAlarms()
+
+    private fun setAlarm(alarm: AlarmManager, triggerMillis: Long, pending: PendingIntent) {
+        if (canBeExact(alarm)) {
+            try {
+                alarm.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pending)
+                return
+            } catch (_: SecurityException) {
+                // The permission was taken away just now: a late reminder is better than none.
+            }
+        }
+        alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerMillis, pending)
     }
 
     private fun savedIds(preferences: SharedPreferences, key: String): List<Int> =

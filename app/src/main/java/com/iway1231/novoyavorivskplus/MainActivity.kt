@@ -87,6 +87,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.google.gson.JsonArray
@@ -800,6 +801,19 @@ private fun MenuScreen(
             if (it != language) onSelectLanguage(it)
         })
     }
+    var exactRemindersDialogOpen by remember { mutableStateOf(false) }
+    var remindersAreExact by remember { mutableStateOf(OutageNotificationScheduler.canBeExact(context)) }
+    // The permission is given in the phone settings, so check again after coming back.
+    LifecycleResumeEffect(context) {
+        remindersAreExact = OutageNotificationScheduler.canBeExact(context)
+        onPauseOrDispose { }
+    }
+    if (exactRemindersDialogOpen) {
+        ExactRemindersDialog(onDismiss = { exactRemindersDialogOpen = false }, onOpenSettings = {
+            exactRemindersDialogOpen = false
+            openExactAlarmSettings(context)
+        })
+    }
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         Row(
             Modifier.fillMaxWidth().statusBarsPadding().padding(start = 16.dp, end = 20.dp, top = 8.dp, bottom = 8.dp),
@@ -818,6 +832,9 @@ private fun MenuScreen(
             MenuActionCard(MenuIconType.CONTACT, stringResource(R.string.menu_contact), MaterialTheme.colorScheme.onSurfaceVariant, onContact)
             MenuActionCard(MenuIconType.THEME, if (darkTheme) stringResource(R.string.menu_theme_light) else stringResource(R.string.menu_theme_dark), MaterialTheme.colorScheme.primary, onToggleTheme, darkTheme)
             MenuActionCard(MenuIconType.LANGUAGE, stringResource(R.string.menu_language), MaterialTheme.colorScheme.onSurfaceVariant, { languageDialogOpen = true })
+            if (!remindersAreExact) {
+                MenuActionCard(MenuIconType.REMINDERS, stringResource(R.string.exact_reminders_title), MaterialTheme.colorScheme.primary, { exactRemindersDialogOpen = true })
+            }
             MenuActionCard(MenuIconType.TEST, stringResource(R.string.menu_test_notification), MaterialTheme.colorScheme.onSurfaceVariant, onTestNotification)
             MenuActionCard(MenuIconType.REFRESH, stringResource(R.string.menu_refresh), MaterialTheme.colorScheme.onSurfaceVariant, onRefresh)
             Spacer(Modifier.height(4.dp))
@@ -834,6 +851,25 @@ private fun MenuScreen(
         }
     }
 }
+
+private fun openExactAlarmSettings(context: Context) {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return
+    runCatching {
+        context.startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, Uri.parse("package:${context.packageName}")))
+    }
+}
+
+@Composable
+private fun ExactRemindersDialog(onDismiss: () -> Unit, onOpenSettings: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.exact_reminders_title)) },
+        text = { Text(stringResource(R.string.exact_reminders_text)) },
+        confirmButton = { Button(onClick = onOpenSettings) { Text(stringResource(R.string.open_settings)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
+    )
+}
+
 @Composable
 private fun LanguageDialog(selected: AppLanguage?, onDismiss: () -> Unit, onSelect: (AppLanguage?) -> Unit) {
     AlertDialog(
@@ -874,7 +910,7 @@ private fun BackArrowButton(onClick: () -> Unit, modifier: Modifier = Modifier) 
         }
     }
 }
-private enum class MenuIconType { SUPPORT, ABOUT, CONTACT, THEME, LANGUAGE, TEST, REFRESH }
+private enum class MenuIconType { SUPPORT, ABOUT, CONTACT, THEME, LANGUAGE, REMINDERS, TEST, REFRESH }
 
 @Composable
 private fun MenuActionCard(
@@ -985,6 +1021,11 @@ private fun MenuIcon(type: MenuIconType, color: Color, darkTheme: Boolean) {
                 drawCircle(color, radius, center, style = outline)
                 drawOval(color, Offset(center.x - radius * .45f, center.y - radius), androidx.compose.ui.geometry.Size(radius * .9f, radius * 2f), style = outline)
                 drawLine(color, Offset(center.x - radius, center.y), Offset(center.x + radius, center.y), stroke)
+            }
+            MenuIconType.REMINDERS -> {
+                drawCircle(color, radius = size.minDimension * .38f, center = center, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))
+                drawLine(color, center, Offset(center.x, size.height * .28f), stroke, StrokeCap.Round)
+                drawLine(color, center, Offset(size.width * .65f, size.height * .58f), stroke, StrokeCap.Round)
             }
             MenuIconType.TEST -> {
                 drawArc(color, startAngle = 144f, sweepAngle = 252f, useCenter = false, style = androidx.compose.ui.graphics.drawscope.Stroke(stroke))

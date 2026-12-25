@@ -136,6 +136,9 @@
     <!-- %1$s is a clock time, such as 16:30 -->
     <string name="reminder_title">Wyłączenie prądu o %1$s</string>
     <string name="reminder_no_address">Według harmonogramu</string>
+    <string name="exact_reminders_title">Punktualne przypomnienia</string>
+    <string name="exact_reminders_text">Android może teraz opóźniać przypomnienia o wyłączeniach. Aby przychodziły na czas, włącz dla aplikacji uprawnienie „Alarmy i przypomnienia” w ustawieniach telefonu.</string>
+    <string name="open_settings">Otwórz ustawienia</string>
     <string name="reminder_test_address">Adres testowy</string>
     <string name="new_schedules_channel">Nowe harmonogramy: %1$s</string>
     <string name="schedule_changed_title">Uwaga: harmonogram się zmienił</string>
