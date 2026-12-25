@@ -43,7 +43,8 @@ internal fun loadSavedLocations(preferences: SharedPreferences): List<SavedLocat
         val parts = item.split("::", limit = 4)
         if (parts.size >= 2 && parts[0].isNotBlank() && parts[1].isNotBlank()) SavedLocation(parts[0], parts[1], parts.getOrNull(2).orEmpty().ifBlank { parts[1] }, parts.getOrNull(3).orEmpty().ifBlank { parts[0] }) else null
     }
-    if (parsed.isNotEmpty()) return parsed
+    // An empty list means that the last address was removed, so the old one must not come back.
+    if (parsed.isNotEmpty() || preferences.contains("saved_locations")) return parsed
     val oldAddress = preferences.getString("selected_address", "").orEmpty()
     val oldGroup = preferences.getString("naftogaz_group", "").orEmpty()
     return if (oldAddress.isNotBlank() && oldGroup.isNotBlank()) listOf(SavedLocation(oldGroup, oldAddress, oldAddress, oldGroup)) else emptyList()

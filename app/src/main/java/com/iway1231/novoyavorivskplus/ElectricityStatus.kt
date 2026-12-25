@@ -40,13 +40,13 @@ private fun JsonObject.text(key: String): String? =
 private fun JsonObject.array(key: String): List<JsonElement> =
     get(key)?.takeIf { it.isJsonArray }?.asJsonArray?.toList().orEmpty()
 
-private fun JsonObject.scheduleDate(): LocalDate? =
+internal fun JsonObject.scheduleDate(): LocalDate? =
     text("date")?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
 
 private fun minuteOf(now: LocalDateTime): Int = now.hour * 60 + now.minute
 
 /** Start and end minutes of an outage, or null for anything else. */
-private fun outageMinutes(interval: JsonObject): Pair<Int, Int>? {
+internal fun outageMinutes(interval: JsonObject): Pair<Int, Int>? {
     if (interval.text("status").equals("ON", ignoreCase = true)) return null
     val start = intervalMinuteValue(interval.text("from_time")) ?: return null
     val end = intervalMinuteValue(interval.text("to_time")) ?: return null

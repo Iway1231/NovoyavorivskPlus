@@ -80,12 +80,9 @@ class BackgroundRefreshReceiver : BroadcastReceiver() {
                 }
                 preferences.edit().remove("cache_home_old_$cacheId").putString(key, fresh.toString())
                     .putLong("cache_home_time_$cacheId", now).apply()
-                // Use the same section as the address card: the raw one has no
-                // group hours, so it would cancel the planned reminders.
                 val electricity = electricitySection(fresh)?.let {
                     addressSpecificElectricity(it, power ?: oldPower, address, group)
                 }
-                if (electricity != null) OutageNotificationScheduler.schedule(context, electricity, address)
                 val previous = if (oldPower == null && !location.isLoe) null else electricitySection(old)?.let {
                     addressSpecificElectricity(it, oldPower, address, group)
                 }
@@ -94,6 +91,8 @@ class BackgroundRefreshReceiver : BroadcastReceiver() {
                 // Several addresses of one operator share one notification.
                 if (change != ScheduleChange.NONE && changes[operator] != ScheduleChange.CHANGED) changes[operator] = change
             }
+            // Also after a failure or a reboot: the cached hours are still valid.
+            OutageNotificationScheduler.rescheduleAll(context, preferences)
             changes.forEach { (operator, change) ->
                 notifySchedule(context, operator, scheduleWasChanged = change == ScheduleChange.CHANGED)
             }

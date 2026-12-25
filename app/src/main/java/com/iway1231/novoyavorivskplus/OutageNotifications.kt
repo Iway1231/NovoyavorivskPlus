@@ -8,11 +8,11 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.os.Build
 import com.google.gson.JsonObject
-import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 class OutageNotificationReceiver : BroadcastReceiver() {
     companion object {
@@ -52,68 +52,97 @@ class OutageNotificationReceiver : BroadcastReceiver() {
             .setSmallIcon(android.R.drawable.ic_dialog_alert)
             .setContentTitle(title)
             .setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text))
             .setAutoCancel(true)
             .setDefaults(Notification.DEFAULT_ALL)
             .build())
     }
 }
 
-object OutageNotificationScheduler {
-    private const val PREF_IDS = "scheduled_outage_notification_ids"
-    private val leads = listOf(30, 20, 10)
+private val REMINDER_LEADS = listOf(30, 20, 10)
 
-    fun schedule(context: Context, section: JsonObject?, address: String) {
-        val preferences = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
-        val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        val oldIds = preferences.getStringSet(PREF_IDS, emptySet()).orEmpty()
-        oldIds.forEach { idText ->
-            val id = idText.toIntOrNull() ?: return@forEach
-            val oldIntent = PendingIntent.getBroadcast(
-                context, id, Intent(context, OutageNotificationReceiver::class.java),
-                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
-            )
-            if (oldIntent != null) alarm.cancel(oldIntent)
-        }
-        val newIds = mutableSetOf<String>()
-        val dateText = section?.get("date")?.takeUnless { it.isJsonNull }?.asString ?: return clearIds(preferences)
-        val date = runCatching { LocalDate.parse(dateText) }.getOrNull() ?: return clearIds(preferences)
-        val intervals = section.get("intervals")?.takeIf { it.isJsonArray }?.asJsonArray ?: return clearIds(preferences)
+/** One notification before an outage, shared by all [places] it starts for. */
+internal data class OutageReminder(val start: LocalDateTime, val lead: Int, val places: List<String>) {
+    val trigger: LocalDateTime get() = start.minusMinutes(lead.toLong())
+
+    /** Built from the start and the lead, so the same reminder keeps its id. */
+    val id: Int get() = (start.atZone(KYIV_ZONE).toEpochSecond() / 60).toInt() * LEAD_SLOTS + REMINDER_LEADS.indexOf(lead)
+
+    companion object {
+        private const val LEAD_SLOTS = 4
+
+        fun triggerMillis(id: Int): Long =
+            (id / LEAD_SLOTS - (REMINDER_LEADS.getOrNull(id % LEAD_SLOTS) ?: 0)) * 60_000L
+    }
+}
+
+/** Reminders that are still ahead for every place, given with its electricity card. */
+internal fun planReminders(cards: List<Pair<String, JsonObject>>, now: LocalDateTime): List<OutageReminder> =
+    cards.flatMap { (place, card) -> outageStarts(card).map { it to place } }
+        .groupBy({ it.first }, { it.second })
+        .flatMap { (start, places) -> REMINDER_LEADS.map { OutageReminder(start, it, places.distinct()) } }
+        .filter { it.trigger.isAfter(now) }
+
+/** Hours that overlap or follow each other are one outage, so only its start counts. */
+private fun outageStarts(card: JsonObject): List<LocalDateTime> {
+    val date = card.scheduleDate() ?: return emptyList()
+    val hours = card.get("intervals")?.takeIf { it.isJsonArray }?.asJsonArray
+        ?.mapNotNull { if (it.isJsonObject) outageMinutes(it.asJsonObject) else null }
+        .orEmpty().sortedBy { it.first }
+    val starts = mutableListOf<Int>()
+    var end = -1
+    hours.forEach { (from, to) ->
+        if (from > end) starts += from
+        end = maxOf(end, to)
+    }
+    return starts.map { date.atStartOfDay().plusMinutes(it.toLong()) }
+}
+
+object OutageNotificationScheduler {
+    private const val PREF_IDS = "outage_reminder_ids"
+    // Versions up to 1.0.3 kept reminders of only one address, with other ids.
+    private const val OLD_PREF_IDS = "scheduled_outage_notification_ids"
+
+    /** Plans reminders for all saved addresses from the cached data. */
+    @Synchronized
+    fun rescheduleAll(context: Context, preferences: SharedPreferences) {
+        val power = cachedJson(preferences, "cache_power")
         val now = LocalDateTime.now(KYIV_ZONE)
-        intervals.forEachIndexed { index, element ->
-            if (!element.isJsonObject) return@forEachIndexed
-            val item = element.asJsonObject
-            val status = item.get("status")?.takeUnless { it.isJsonNull }?.asString.orEmpty()
-            if (status.equals("ON", ignoreCase = true)) return@forEachIndexed
-            val fromText = item.get("from_time")?.takeUnless { it.isJsonNull }?.asString ?: return@forEachIndexed
-            val parts = fromText.split(":")
-            val hour = parts.getOrNull(0)?.toIntOrNull() ?: return@forEachIndexed
-            val minute = parts.getOrNull(1)?.toIntOrNull() ?: 0
-            val outageStart = date.atTime(hour, minute)
-            leads.forEach { lead ->
-                val trigger = outageStart.minusMinutes(lead.toLong())
-                if (!trigger.isAfter(now)) return@forEach
-                val id = (trigger.atZone(KYIV_ZONE).toInstant().toEpochMilli() xor index.toLong() xor lead.toLong()).toInt() and Int.MAX_VALUE
-                val intent = Intent(context, OutageNotificationReceiver::class.java)
-                    .putExtra("minutes_before", lead)
-                    .putExtra("address", address)
-                    .putExtra("start", fromText)
-                    .putExtra("notification_id", id)
-                val pending = PendingIntent.getBroadcast(
-                    context, id, intent,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                )
-                alarm.setAndAllowWhileIdle(
-                    AlarmManager.RTC_WAKEUP,
-                    trigger.atZone(KYIV_ZONE).toInstant().toEpochMilli(),
-                    pending
-                )
-                newIds += id.toString()
-            }
+        val cards = loadSavedLocations(preferences).mapNotNull { location ->
+            electricitySection(cachedJson(preferences, "cache_home_${homeCacheId(location.groupId, location.address)}"))
+                ?.let { location.nickname to addressSpecificElectricity(it, power, location.address, location.groupId, now) }
         }
-        preferences.edit().putStringSet(PREF_IDS, newIds).apply()
+        val reminders = planReminders(cards, now)
+        val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+
+        val newIds = reminders.map { it.id }.toSet()
+        // Android may deliver an alarm a little late, so one whose time has come is left alone.
+        val outdated = savedIds(preferences, PREF_IDS)
+            .filter { it !in newIds && OutageReminder.triggerMillis(it) > System.currentTimeMillis() }
+        (outdated + savedIds(preferences, OLD_PREF_IDS)).forEach { cancel(context, alarm, it) }
+
+        reminders.forEach { reminder ->
+            val intent = Intent(context, OutageNotificationReceiver::class.java)
+                .putExtra("minutes_before", reminder.lead)
+                .putExtra("address", reminder.places.joinToString(", "))
+                .putExtra("start", reminder.start.format(DateTimeFormatter.ofPattern("HH:mm")))
+                .putExtra("notification_id", reminder.id)
+            val pending = PendingIntent.getBroadcast(
+                context, reminder.id, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            alarm.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, OutageReminder.triggerMillis(reminder.id), pending)
+        }
+        preferences.edit().remove(OLD_PREF_IDS).putStringSet(PREF_IDS, newIds.map { it.toString() }.toSet()).apply()
     }
 
-    private fun clearIds(preferences: android.content.SharedPreferences) {
-        preferences.edit().putStringSet(PREF_IDS, emptySet()).apply()
+    private fun savedIds(preferences: SharedPreferences, key: String): List<Int> =
+        preferences.getStringSet(key, emptySet()).orEmpty().mapNotNull { it.toIntOrNull() }
+
+    private fun cancel(context: Context, alarm: AlarmManager, id: Int) {
+        PendingIntent.getBroadcast(
+            context, id, Intent(context, OutageNotificationReceiver::class.java),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE
+        )?.let { alarm.cancel(it) }
     }
 }

@@ -280,11 +280,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                 powerStatus
             }
         }
-        val loadedSection = electricitySection(home)
-        if (loadedSection != null) {
-            val preparedSection = addressSpecificElectricity(loadedSection, powerStatus, address, group)
-            if (scheduleNotifications) OutageNotificationScheduler.schedule(context, preparedSection, address)
-        }
+        if (scheduleNotifications) OutageNotificationScheduler.rescheduleAll(context, preferences)
         loadingHome = false
     }
 
@@ -412,6 +408,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                                 val updated = savedLocations.filterNot { it.address == location.address }
                                 savedLocations = updated
                                 saveLocations(preferences, updated)
+                                if (scheduleNotifications) OutageNotificationScheduler.rescheduleAll(context, preferences)
                                 if (location.address == selectedAddress) {
                                     val next = updated.firstOrNull()
                                     selectedAddress = next?.address.orEmpty()
@@ -546,6 +543,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                         if (item.address == location.address) item.copy(nickname = name) else item
                     }
                     saveLocations(preferences, savedLocations)
+                    if (scheduleNotifications) OutageNotificationScheduler.rescheduleAll(context, preferences)
                     editingLocation = null
                 }) { Text("Зберегти") }
             },
