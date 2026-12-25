@@ -1305,6 +1305,11 @@ private fun WeeklySchedule(section: JsonObject, updatedAt: Long? = null) {
         return
     }
 
+    val incomplete = section.get("incomplete")?.takeIf { it.isJsonPrimitive }?.asBoolean == true
+    if (incomplete) {
+        Text(INCOMPLETE_SCHEDULE_NOTE, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+
     val periods = mutableListOf<SchedulePeriod>()
     var cursor = 0
     outages.forEach { outage ->
@@ -1326,15 +1331,19 @@ private fun WeeklySchedule(section: JsonObject, updatedAt: Long? = null) {
         ) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    if (period.isOutage) "Відключення світла" else "Світло має бути",
+                    when {
+                        period.isOutage -> "Відключення світла"
+                        incomplete -> "Невідомо"
+                        else -> "Світло має бути"
+                    },
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (period.isOutage) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
+                    color = if (period.isOutage || incomplete) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
                 )
                 Text(
                     "${formatMinute(period.startMinutes)}–${formatMinute(period.endMinutes)}",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
-                    color = if (period.isOutage) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary
+                    color = if (period.isOutage || incomplete) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary
                 )
             }
             outageDuration(period.startMinutes, period.endMinutes)?.let { duration ->
