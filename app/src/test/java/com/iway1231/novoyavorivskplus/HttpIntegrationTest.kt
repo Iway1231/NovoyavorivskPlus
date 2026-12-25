@@ -41,7 +41,7 @@ class HttpIntegrationTest {
         ApiClient.withTransientRetry(initialBackoffMs = 1) { api.getPowerStatus() }
     }
     private fun card(status: JsonObject, group: String = "2.2") = addressSpecificElectricity(
-        JsonObject(), status, "Новояворівськ, Зелена, буд. 3", group, LocalDateTime.of(2026, 10, 17, 15, 0)
+        ukrainian, JsonObject(), status, "Новояворівськ, Зелена, буд. 3", group, LocalDateTime.of(2026, 10, 17, 15, 0)
     )
 
     @Test fun statusGivesTheHoursOfEachGroup() {

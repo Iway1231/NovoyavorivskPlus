@@ -26,7 +26,7 @@ class OutageNotificationReceiver : BroadcastReceiver() {
         fun showTest(context: Context) {
             val start = LocalDateTime.now(KYIV_ZONE).plusMinutes(30)
             val intent = Intent(context, OutageNotificationReceiver::class.java)
-                .putExtra(EXTRA_ADDRESS, context.getString(R.string.reminder_test_address))
+                .putExtra(EXTRA_ADDRESS, context.strings.get(R.string.reminder_test_address))
                 .putExtra(EXTRA_START, start.format(REMINDER_TIME))
                 .putExtra(EXTRA_NOTIFICATION_ID, 900001)
             context.sendBroadcast(intent)
@@ -37,17 +37,19 @@ class OutageNotificationReceiver : BroadcastReceiver() {
         // Android may deliver an alarm late, even after the outage has started.
         // Alarms set by version 1.0.3 carry no start in milliseconds.
         if (System.currentTimeMillis() >= intent.getLongExtra(EXTRA_START_MILLIS, Long.MAX_VALUE)) return
+        // The language may have changed since the reminder was planned.
+        val strings = context.inAppLanguage().strings
         val channelId = "outage_notifications"
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
-                NotificationChannel(channelId, context.getString(R.string.reminder_channel_name), NotificationManager.IMPORTANCE_HIGH)
+                NotificationChannel(channelId, strings.get(R.string.power_outage), NotificationManager.IMPORTANCE_HIGH)
             )
         }
         // The clock time stays right however late the reminder is shown or read.
-        val title = context.getString(R.string.reminder_title, intent.getStringExtra(EXTRA_START).orEmpty())
-        val text = intent.getStringExtra(EXTRA_ADDRESS).orEmpty()
-            .ifBlank { context.getString(R.string.reminder_no_address) }
+        val title = strings.get(R.string.reminder_title, intent.getStringExtra(EXTRA_START).orEmpty())
+        val text = strings.displayAddress(intent.getStringExtra(EXTRA_ADDRESS).orEmpty())
+            .ifBlank { strings.get(R.string.reminder_no_address) }
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Notification.Builder(context, channelId)
         } else {
@@ -124,7 +126,7 @@ object OutageNotificationScheduler {
         val now = LocalDateTime.now(KYIV_ZONE)
         val cards = loadSavedLocations(preferences).mapNotNull { location ->
             electricitySection(cachedJson(preferences, "cache_home_${homeCacheId(location.groupId, location.address)}"))
-                ?.let { location.nickname to addressSpecificElectricity(it, power, location.address, location.groupId, now) }
+                ?.let { location.nickname to addressSpecificElectricity(context.strings, it, power, location.address, location.groupId, now) }
         }
         val reminders = planReminders(cards, now)
         val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager

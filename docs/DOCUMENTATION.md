@@ -236,3 +236,10 @@ API може повернути секцію електроенергії без
 
 LinkedIn: [Ivan-Demian Tuchapets](https://www.linkedin.com/in/ivan-demian-tuchapets-633083158/?isSelfProfile=true)
 
+### Тексти та мови
+
+Усі тексти інтерфейсу лежать у ресурсах: `res/values/strings.xml` (українська, типова), `res/values-en/strings.xml` (англійська) та `res/values-pl/strings.xml` (польська). Новий текст додавайте в усі три файли, інакше тест `AppLanguageTest` не пройде.
+
+- У Compose використовуйте `stringResource(...)`, у коді без Android-контексту — параметр `strings: Strings`.
+- У фонових receiver беріть тексти через `context.inAppLanguage().strings`, бо звичайний контекст має мову телефону, а не вибрану в меню.
+- Адреси зберігаються і порівнюються українською, як їх віддає API. Для показу є `strings.displayAddress(...)`; перекладений текст не можна зберігати чи надсилати до API.

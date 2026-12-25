@@ -31,7 +31,7 @@ class ElectricityStatusTest {
     private fun json(text: String): JsonObject = JsonParser.parseString(text).asJsonObject
     private fun at(hour: Int, minute: Int = 0) = LocalDateTime.of(2026, 12, 24, hour, minute)
     private fun card(now: LocalDateTime, status: JsonObject? = schedule, group: String = "2.1") =
-        addressSpecificElectricity(home, status, address, group, now)
+        addressSpecificElectricity(ukrainian, home, status, address, group, now)
     private fun JsonObject.state() = get("status").asString
 
     @Test fun savedAddressFollowsItsGroupSchedule() {
@@ -79,7 +79,7 @@ class ElectricityStatusTest {
         )
         assertEquals("OFF", card(at(9), partly).state())
         assertEquals("UNKNOWN", card(at(12), partly).state())
-        assertEquals(INCOMPLETE_SCHEDULE_NOTE, card(at(12), partly).get("subtitle").asString)
+        assertEquals("Графік прочитано не повністю, можливі ще відключення", card(at(12), partly).get("subtitle").asString)
         assertTrue(card(at(9), partly).get("incomplete").asBoolean)
         assertEquals("ON", card(at(12), partly, group = "2.2").state())
     }

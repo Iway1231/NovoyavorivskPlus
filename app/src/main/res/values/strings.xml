@@ -1,8 +1,151 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
+
+    <!-- Home screen -->
     <string name="app_name">Новояворівськ+</string>
-    <string name="reminder_channel_name">Відключення світла</string>
+    <string name="home_tagline">Сервіси міста поруч</string>
+    <string name="menu">Меню</string>
+    <string name="back">Назад</string>
+    <string name="close">Закрити</string>
+    <string name="save">Зберегти</string>
+    <string name="cancel">Скасувати</string>
+    <string name="search">Пошук</string>
+    <string name="my_addresses">МОЇ АДРЕСИ</string>
+    <string name="add_short">+ Додати</string>
+    <string name="add_first_address">Додайте першу адресу</string>
+    <string name="add_address">Додати адресу</string>
+    <string name="my_address">МОЯ АДРЕСА</string>
+    <string name="change_address">Змінити адресу</string>
+    <string name="outage_group">ГРУПА ВІДКЛЮЧЕНЬ</string>
+    <string name="updating_data">Оновлюємо дані…</string>
+    <string name="address_name">Назва адреси</string>
+    <string name="address_name_hint">Наприклад: Дача або Мій дім</string>
+    <string name="retry">Спробувати ще раз</string>
+    <string name="error_no_connection">Немає зв’язку із сервером. Перевірте інтернет</string>
+    <string name="error_load_data">Не вдалося завантажити дані</string>
+    <string name="error_load_groups">Не вдалося завантажити список груп</string>
+
+    <!-- Adding an address -->
+    <string name="choose_settlement">Оберіть населений пункт</string>
+    <string name="choose_street">Оберіть вулицю</string>
+    <string name="choose_street_or_settlement">Оберіть адресу або населений пункт</string>
+    <string name="choose_building">Оберіть номер будинку</string>
+    <string name="add_loe_address">Додати адресу Львівобленерго</string>
+    <string name="settlement_name">Назва населеного пункту</string>
+    <string name="settlement_not_found">Населений пункт не знайдено</string>
+    <string name="settlement_value">Населений пункт: %1$s</string>
+    <string name="street_or_address">Вулиця або адреса</string>
+    <string name="address_not_found">Адресу не знайдено</string>
+    <string name="street_choose_building">%1$s · оберіть будинок</string>
+    <string name="choose_address_again">Оберіть адресу ще раз</string>
+    <string name="building_number">буд. %1$s</string>
+
+    <!-- Outage groups -->
+    <string name="group_title">Група %1$s</string>
+    <string name="group_hourly">ГПВ %1$s</string>
+    <string name="group_emergency">ГАВ %1$s</string>
+    <string name="group_unknown">дані уточнюються</string>
+    <string name="group_missing">Адреса без групи ГПВ</string>
+
+    <!-- Menu and language -->
+    <string name="menu_support">Підтримати проєкт</string>
+    <string name="menu_about">Про застосунок</string>
+    <string name="menu_contact">Зв\'язатися зі мною</string>
+    <string name="menu_theme_light">Світла тема</string>
+    <string name="menu_theme_dark">Темна тема</string>
+    <string name="menu_language">Мова · Language</string>
+    <string name="menu_test_notification">Тестове сповіщення</string>
+    <string name="menu_refresh">Оновити дані</string>
+    <string name="language_system">Як у телефоні</string>
+    <string name="developer">Розробник</string>
+    <string name="developer_name">Іван-Дем\'ян Тучапець</string>
+    <string name="developer_value">Розробник: %1$s</string>
+
+    <!-- About -->
+    <string name="about_purpose">Ми створили цей застосунок як безкоштовного та зручного помічника під час відключень електроенергії.</string>
+    <string name="about_accuracy">Планові відключення можуть відрізнятися від фактичних через складну ситуацію в енергосистемі України.</string>
+    <string name="about_coverage">Застосунок підтримує населені пункти Новояворівської територіальної громади. Графіки нам надають Нафтогаз Тепло та Львівобленерго.</string>
+    <string name="about_independence">Ми не пов’язані з жодним постачальником або виробником електроенергії.</string>
+    <string name="about_slogan">🇺🇦 Разом переможемо!</string>
+
+    <!-- Service card -->
+    <string name="service">Послуга</string>
+    <string name="service_electricity">Електроенергія</string>
+    <string name="service_water">Водопостачання</string>
+    <string name="no_data">Немає даних</string>
+    <string name="service_available">Послуга доступна</string>
+    <string name="service_outage">Є планове відключення</string>
+    <string name="service_unknown">Немає актуальних даних</string>
+    <string name="pill_on">Є</string>
+    <string name="pill_off">Немає</string>
+    <string name="state_unconfirmed">Поточний стан не підтверджено</string>
+
+    <!-- Electricity -->
+    <string name="power_expected">Світло має бути</string>
+    <string name="power_outage">Відключення світла</string>
+    <string name="outage_now">Зараз є відключення</string>
+    <string name="outage_now_address">Для вибраної адреси зараз триває відключення</string>
+    <string name="outage_unscheduled">Львівобленерго повідомляє про відключення поза графіком</string>
+    <string name="outage_check_failed">Не вдалося перевірити відключення</string>
+    <string name="address_data_unavailable">Адресні дані тимчасово недоступні</string>
+    <string name="loe_data_unavailable">Дані Львівобленерго тимчасово недоступні</string>
+    <string name="readd_address">Видаліть адресу та додайте її ще раз</string>
+    <string name="loe_no_hourly_group">Львівобленерго не вказує для цієї адреси групу погодинних відключень</string>
+    <string name="next_outage">Наступне відключення: %1$s–%2$s</string>
+    <string name="no_outages_until_midnight">За графіком відключень не заплановано до кінця доби</string>
+
+    <!-- Schedule -->
+    <string name="schedule_title">Графік відключень</string>
+    <string name="schedule_updated">Дані оновлено: %1$s</string>
+    <string name="schedule_missing">Немає актуального графіка</string>
+    <string name="schedule_missing_address">Немає актуального графіка для цієї адреси</string>
+    <string name="schedule_unknown_address">Графік для цієї адреси невідомий</string>
+    <string name="schedule_incomplete">Графік прочитано не повністю, можливі ще відключення</string>
+    <string name="schedule_not_published">Графік ще не опубліковано</string>
+    <string name="schedule_day_not_published">Графік на цей день ще не опубліковано</string>
+    <string name="schedule_day_no_outages">На цей день відключень не заплановано</string>
+    <string name="schedule_past">Графік за цю дату вже минув</string>
+    <string name="period_unknown">Невідомо</string>
+    <string name="time_unknown">невідомо</string>
+    <string name="until_outage">До відключення: %1$s</string>
+    <string name="until_power">До ввімкнення: %1$s</string>
+    <string name="duration_hours_minutes">%1$d год %2$d хв</string>
+    <string name="duration_hours">%1$d год</string>
+    <string name="duration_minutes">%1$d хв</string>
+
+    <!-- Water -->
+    <string name="water_expected">Вода має бути</string>
+    <string name="water_outage">Тимчасове припинення водопостачання</string>
+    <string name="water_no_notices">Актуальних повідомлень про відключення води немає</string>
+    <string name="water_waiting">Очікується оновлення даних водоканалу</string>
+    <string name="water_planned">Заплановано відключення</string>
+    <string name="water_planned_on">Заплановано відключення на %1$s</string>
+    <string name="water_time">Час: %1$s–%2$s</string>
+    <string name="water_until">До %1$s</string>
+    <string name="water_from">З %1$s, час відновлення невідомий</string>
+    <string name="water_end_unknown">Час відновлення невідомий</string>
+
+    <!-- Notifications -->
+    <string name="operator_naftogaz">Нафтогаз Тепло</string>
+    <string name="operator_loe">Львівобленерго</string>
     <!-- %1$s is a clock time, such as 16:30 -->
     <string name="reminder_title">Відключення світла о %1$s</string>
     <string name="reminder_no_address">За графіком відключень</string>
     <string name="reminder_test_address">Тестова адреса</string>
+    <string name="new_schedules_channel">Нові графіки: %1$s</string>
+    <string name="schedule_changed_title">Увага: графік змінився</string>
+    <string name="schedule_changed_text">Перевірте оновлений графік: %1$s</string>
+    <string name="schedule_published_title">З’явився новий графік</string>
+    <string name="schedule_published_text">Опубліковано графік відключень: %1$s</string>
+
+    <!-- Monday first -->
+    <string-array name="weekdays_short">
+        <item>Пн</item>
+        <item>Вт</item>
+        <item>Ср</item>
+        <item>Чт</item>
+        <item>Пт</item>
+        <item>Сб</item>
+        <item>Нд</item>
+    </string-array>
 </resources>

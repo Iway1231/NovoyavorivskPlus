@@ -1,5 +1,6 @@
 package com.iway1231.novoyavorivskplus
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -10,6 +11,12 @@ import retrofit2.converter.gson.GsonConverterFactory
 
 /** Debug-only entry point for the real home screen with an on-device fixture server. */
 class HomeValidationActivity : ComponentActivity() {
+    /** The tests look for Ukrainian texts, whatever language the phone uses. */
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(newBase)
+        applyOverrideConfiguration(languageConfiguration(AppLanguage.UKRAINIAN))
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val port = intent.getIntExtra("fixture_port", -1)
