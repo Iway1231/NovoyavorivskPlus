@@ -5,6 +5,7 @@ import com.google.gson.JsonObject
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /** Splits an address into words; "16/2А" and "50-річчя" stay whole. */
@@ -43,23 +44,33 @@ internal fun waterSectionFromStatus(
     val explicitHasOutage = status.get("has_outage")?.takeUnless { it.isJsonNull }?.asBoolean
     val start = intervalMinuteValue(from)
     val end = intervalMinuteValue(to)
-    val isToday = date?.let { runCatching { LocalDate.parse(it) == now.toLocalDate() }.getOrNull() } == true
+    val day = date?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
+    val isToday = day == now.toLocalDate()
+    val isOutageNotice = type.equals("WATER_OUTAGE", ignoreCase = true)
+    val minuteNow = now.hour * 60 + now.minute
     // Without both times only the API knows whether the outage is going on.
     val timesAreKnown = start != null && end != null
-    val active = isToday && type.equals("WATER_OUTAGE", ignoreCase = true) &&
-        (if (timesAreKnown) explicitHasOutage != false else explicitHasOutage == true) &&
-        now.hour * 60 + now.minute in (start ?: 0) until (end ?: (24 * 60))
+    val active = isToday && isOutageNotice && (timesAreKnown || explicitHasOutage == true) &&
+        minuteNow in (start ?: 0) until (end ?: (24 * 60))
+    // The answer may come from the cache, so "no outage" holds only until the outage starts.
+    val isAhead = day != null && (day.isAfter(now.toLocalDate()) || (isToday && start != null && minuteNow < start))
     val resolvedStatus = when {
-        explicitHasOutage == false -> "ON"
         active -> "OFF"
+        explicitHasOutage == false && (!isOutageNotice || isAhead) -> "ON"
         else -> "UNKNOWN"
     }
     return JsonObject().apply {
         addProperty("id", "water")
         addProperty("label", "Водопостачання")
         addProperty("status", resolvedStatus)
-        addProperty("title", message)
-        addProperty("subtitle", buildString {
+        // No notice of an outage is a promise, not a measured state.
+        addProperty("title", if (resolvedStatus == "ON") "Вода має бути" else message)
+        addProperty("subtitle", if (resolvedStatus == "ON" && !isOutageNotice) message else buildString {
+            if (resolvedStatus == "ON") {
+                append("Заплановано відключення")
+                if (day != null && !isToday) append(" на ${day.format(DateTimeFormatter.ofPattern("dd.MM"))}")
+                if (locations.isNotBlank()) append(": ")
+            }
             if (locations.isNotBlank()) append(locations)
             val time = when {
                 from != null && to != null -> "Час: $from–$to"
