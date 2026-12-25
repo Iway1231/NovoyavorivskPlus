@@ -34,11 +34,20 @@ private fun mayBeSameAddress(address: String, location: String): Boolean {
     return street in words && (building == null || building == words.last())
 }
 
-/** The card for an address that the notice does not name; the outage itself is not shown as its own. */
-private fun waterSectionElsewhere(strings: Strings, status: JsonObject, locations: List<String>, address: String, now: LocalDateTime): JsonObject {
-    val day = runCatching { LocalDate.parse(status.get("date").asString) }.getOrNull()
+/** The places that a notice names; none means the whole community. */
+private fun noticeLocations(notice: JsonObject): List<String> =
+    notice.get("locations")?.takeIf { it.isJsonArray }?.asJsonArray
+        ?.mapNotNull { it.takeUnless { value -> value.isJsonNull }?.asString }
+        .orEmpty()
+
+/** The card for an address that no notice names; the outages themselves are not shown as its own. */
+private fun waterSectionElsewhere(strings: Strings, status: JsonObject, notices: List<JsonObject>, address: String, now: LocalDateTime): JsonObject {
+    val locations = notices.flatMap(::noticeLocations).distinct()
     // An old notice means that the answer is old too.
-    val isCurrent = day != null && !day.isBefore(now.toLocalDate())
+    val isCurrent = notices.all { notice ->
+        val day = runCatching { LocalDate.parse(notice.get("date").asString) }.getOrNull()
+        day != null && !day.isBefore(now.toLocalDate())
+    }
     val waterExpected = isCurrent && locations.none { mayBeSameAddress(address, it) }
     return JsonObject().apply {
         addProperty("id", "water")
@@ -53,6 +62,10 @@ private fun waterSectionElsewhere(strings: Strings, status: JsonObject, location
     }
 }
 
+/**
+ * Builds the water card for the address. Outages in different places can overlap, so the API
+ * lists all of them in "notices"; older answers, also cached ones, hold a single notice.
+ */
 internal fun waterSectionFromStatus(
     strings: Strings,
     status: JsonObject?,
@@ -60,14 +73,25 @@ internal fun waterSectionFromStatus(
     now: LocalDateTime = LocalDateTime.now(KYIV_ZONE)
 ): JsonObject? {
     if (status == null) return null
-    val locationValues = status.get("locations")?.takeIf { it.isJsonArray }?.asJsonArray
-        ?.mapNotNull { it.takeUnless { value -> value.isJsonNull }?.asString }
-        .orEmpty()
-    if (locationValues.isNotEmpty() && locationValues.none { isAddressInLocation(selectedAddress, it) }) {
-        // Without a chosen address there is nothing to compare the notice with.
-        return if (selectedAddress.isBlank()) null
-        else waterSectionElsewhere(strings, status, locationValues, selectedAddress, now)
+    val notices = status.get("notices")?.takeIf { it.isJsonArray }?.asJsonArray
+        ?.mapNotNull { it.takeIf { value -> value.isJsonObject }?.asJsonObject }
+        .orEmpty().ifEmpty { listOf(status) }
+    val sections = notices.filter { notice ->
+        val locations = noticeLocations(notice)
+        locations.isEmpty() || locations.any { isAddressInLocation(selectedAddress, it) }
+    }.map { waterSectionFromNotice(strings, it, now) }
+    return when {
+        // The API puts the most relevant notice first, but a cached order may be out of date.
+        sections.isNotEmpty() -> sections.firstOrNull { it.get("status").asString == "OFF" } ?: sections.first()
+        // Without a chosen address there is nothing to compare the notices with.
+        selectedAddress.isBlank() -> null
+        else -> waterSectionElsewhere(strings, status, notices, selectedAddress, now)
     }
+}
+
+/** The card for a notice that concerns the address. */
+private fun waterSectionFromNotice(strings: Strings, status: JsonObject, now: LocalDateTime): JsonObject {
+    val locationValues = noticeLocations(status)
     val date = status.get("date")?.takeUnless { it.isJsonNull }?.asString
     val from = status.get("from_time")?.takeUnless { it.isJsonNull }?.asString
     val to = status.get("to_time")?.takeUnless { it.isJsonNull }?.asString

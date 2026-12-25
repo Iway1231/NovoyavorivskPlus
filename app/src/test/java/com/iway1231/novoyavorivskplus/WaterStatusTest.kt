@@ -1,5 +1,6 @@
 package com.iway1231.novoyavorivskplus
 
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import org.junit.Assert.assertEquals
@@ -106,6 +107,53 @@ class WaterStatusTest {
         assertNull(waterSectionFromStatus(ukrainian, status, "", noon))
         status.remove("locations")
         assertNotNull(waterSectionFromStatus(ukrainian, status, "", noon))
+    }
+
+    private fun JsonObject.at(vararg places: String) = apply {
+        add("locations", JsonArray().apply { places.forEach(::add) })
+    }
+
+    /** The answer as the API builds it: the fields of the first notice and the list of all. */
+    private fun answer(vararg notices: JsonObject) = notices.first().deepCopy().apply {
+        add("notices", JsonArray().apply { notices.forEach(::add) })
+    }
+
+    @Test fun everyAddressGetsItsOwnNotice() {
+        val status = answer(outage("10:00", "16:00", true), outage("11:00", "17:00", true).at("Прилбичі"))
+        val own = elsewhere(status, address)
+        val village = elsewhere(status, "Прилбичі, Шевченка, буд. 3")
+        assertEquals("OFF", own.get("status").asString)
+        assertEquals("50-річчя УПА, буд. 5 • Час: 10:00–16:00", own.get("subtitle").asString)
+        assertEquals("OFF", village.get("status").asString)
+        assertEquals("Прилбичі • Час: 11:00–17:00", village.get("subtitle").asString)
+    }
+
+    @Test fun addressWithoutANoticeSeesAllTheOtherPlaces() {
+        val status = answer(outage("10:00", "16:00", true), outage("11:00", "17:00", true).at("Прилбичі", "50-річчя УПА, буд. 5"))
+        val section = elsewhere(status, "Новояворівськ, Зелена, буд. 1")
+        assertEquals("ON", section.get("status").asString)
+        assertEquals("Повідомлення про відключення стосується інших адрес: 50-річчя УПА, буд. 5, Прилбичі", section.get("subtitle").asString)
+        assertNull(waterSectionFromStatus(ukrainian, status, "", noon))
+    }
+
+    @Test fun waterIsNotPromisedWhenAnyNoticeMayBeForTheAddress() {
+        val status = answer(outage("10:00", "16:00", true), outage(null, null, true).at("А. Шептицького, буд. 5"))
+        assertEquals("UNKNOWN", elsewhere(status, "Новояворівськ, Шептицького Андрея, буд. 5").get("status").asString)
+    }
+
+    @Test fun currentOutageWinsOverThePlannedOneForTheSameAddress() {
+        val planned = outage("09:00", "12:00", false).apply { addProperty("date", "2026-12-17") }
+        assertEquals("OFF", statusOf(answer(planned, outage("10:00", "16:00", true))))
+        // A notice without places concerns everyone.
+        val everywhere = outage("10:00", "16:00", true).apply { remove("locations") }
+        assertEquals("OFF", statusOf(answer(planned, everywhere)))
+        assertEquals("OFF", waterSectionFromStatus(ukrainian, answer(planned, everywhere), "", noon)!!.get("status").asString)
+    }
+
+    @Test fun emptyListMeansNoOutages() {
+        val status = noNotice("false", "Актуальних повідомлень про відключення води немає")
+        status.add("notices", JsonArray())
+        assertEquals("ON", statusOf(status))
     }
 
     private fun textsOf(status: JsonObject, now: LocalDateTime = noon) = waterSectionFromStatus(ukrainian, status, address, now)!!
