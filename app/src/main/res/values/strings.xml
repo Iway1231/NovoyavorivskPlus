@@ -143,6 +143,14 @@
     <string name="schedule_published_title">З’явився новий графік</string>
     <string name="schedule_published_text">Опубліковано графік відключень: %1$s</string>
 
+    <!-- New version of the app -->
+    <string name="update_channel">Нові версії застосунку</string>
+    <string name="update_available">Доступна версія %1$s</string>
+    <string name="update_notification_text">Натисніть, щоб відкрити сторінку завантаження</string>
+    <string name="update_card_text">Файл для встановлення є на сторінці завантаження. Збережені адреси залишаться.</string>
+    <string name="update_later">Не зараз</string>
+    <string name="update_open">Завантажити</string>
+
     <!-- Monday first -->
     <string-array name="weekdays_short">
         <item>Пн</item>
