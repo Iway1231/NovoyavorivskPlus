@@ -2,4 +2,11 @@
 <resources>
 
     <style name="Theme.Новояворівськ" parent="android:Theme.Material.Light.NoActionBar" />
+
+    <!-- Only a dialog over the home screen -->
+    <style name="Theme.WidgetSettings" parent="android:Theme.DeviceDefault.Light">
+        <item name="android:windowNoTitle">true</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+    </style>
 </resources>

@@ -94,6 +94,7 @@ class BackgroundRefreshReceiver : BroadcastReceiver() {
             }
             // Also after a failure or a reboot: the cached hours are still valid.
             OutageNotificationScheduler.rescheduleAll(context, preferences)
+            ElectricityWidget.updateAll(context)
             changes.forEach { (operator, change) ->
                 notifySchedule(context, operator, scheduleWasChanged = change == ScheduleChange.CHANGED)
             }
