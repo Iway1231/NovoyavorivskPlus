@@ -21,9 +21,14 @@
     <string name="address_name">Nazwa adresu</string>
     <string name="address_name_hint">Na przykład: Działka lub Mój dom</string>
     <string name="retry">Spróbuj ponownie</string>
-    <string name="error_no_connection">Brak połączenia z serwerem. Sprawdź internet</string>
-    <string name="error_load_data">Nie udało się pobrać danych</string>
-    <string name="error_load_groups">Nie udało się pobrać listy grup</string>
+    <string name="error_offline">Wygląda na to, że nie ma internetu. Sprawdź Wi-Fi lub dane komórkowe.</string>
+    <string name="error_timeout">Serwer długo nie odpowiada. Internet może być wolny.</string>
+    <string name="error_no_connection">Nie udało się połączyć z serwerem. Sprawdź internet lub spróbuj trochę później.</string>
+    <string name="error_server">Serwer chwilowo nie działa. Spróbuj trochę później.</string>
+    <string name="error_schedule_not_published">Harmonogram na dziś nie został jeszcze opublikowany.</string>
+    <string name="error_unexpected">Nie udało się pobrać danych. Spróbuj trochę później.</string>
+    <string name="error_showing_saved">Na razie widoczne są zapisane dane.</string>
+    <string name="server_restarting">Serwer jest aktualizowany, poczekaj do pół minuty…</string>
 
     <!-- Adding an address -->
     <string name="choose_settlement">Wybierz miejscowość</string>

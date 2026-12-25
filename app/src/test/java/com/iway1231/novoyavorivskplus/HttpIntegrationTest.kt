@@ -72,9 +72,57 @@ class HttpIntegrationTest {
     }
 
     @Test fun retryExhaustion() {
-        repeat(3) { server.enqueue(MockResponse().setResponseCode(502)) }
-        try { fetch(); fail("Expected HTTP 502") } catch (e: HttpException) { assertEquals(502, e.code()) }
+        repeat(3) { server.enqueue(MockResponse().setResponseCode(500)) }
+        try { fetch(); fail("Expected HTTP 500") } catch (e: HttpException) { assertEquals(LoadError.SERVER, loadErrorOf(e)) }
         assertEquals(3, server.requestCount)
+    }
+
+    @Test fun apiUpdateIsWaitedOut() {
+        repeat(6) { server.enqueue(MockResponse().setResponseCode(502)) }
+        server.enqueue(json("""{"type":"DAILY_STATUS"}"""))
+        var notified = 0
+        val status = runBlocking {
+            ApiClient.withTransientRetry(initialBackoffMs = 1, onServerRestart = { notified++ }) { api.getPowerStatus() }
+        }
+        assertEquals("DAILY_STATUS", status.get("type").asString)
+        assertEquals(7, server.requestCount)
+        assertEquals(1, notified)
+    }
+
+    @Test fun waitForAnApiUpdateIsBounded() {
+        repeat(10) { server.enqueue(MockResponse().setResponseCode(502)) }
+        try {
+            runBlocking { ApiClient.withTransientRetry(initialBackoffMs = 1, restartWaitMs = 15) { api.getPowerStatus() } }
+            fail("Expected HTTP 502")
+        } catch (e: HttpException) { assertEquals(LoadError.SERVER_DOWN, loadErrorOf(e)) }
+        // Waits of 1, 2, 4 and 8 ms between five requests.
+        assertEquals(5, server.requestCount)
+    }
+
+    @Test fun missingScheduleIsNotAFailureAndIsNotRepeated() {
+        server.enqueue(json("""{"error":{"code":"schedule_not_published","message":"No schedule"}}""").setResponseCode(503))
+        try { fetch(); fail("Expected HTTP 503") } catch (e: HttpException) {
+            assertEquals(LoadError.SCHEDULE_NOT_PUBLISHED, loadErrorOf(e))
+            assertEquals(LoadError.SCHEDULE_NOT_PUBLISHED, loadErrorOf(e))
+        }
+        assertEquals(1, server.requestCount)
+        assertEquals("UNKNOWN", card(JsonObject()).get("status").asString)
+        assertEquals("Немає актуального графіка для цієї адреси", card(JsonObject()).get("subtitle").asString)
+    }
+
+    @Test fun eachFailureHasItsOwnExplanation() {
+        fun errorOf(response: MockResponse): LoadError {
+            server.enqueue(response)
+            return try { runBlocking { api.getPowerStatus() }; throw AssertionError("Expected a failure") }
+            catch (e: Exception) { loadErrorOf(e) }
+        }
+        assertEquals(LoadError.SERVER, errorOf(MockResponse().setResponseCode(503)))
+        assertEquals(LoadError.UNEXPECTED, errorOf(MockResponse().setResponseCode(404)))
+        assertEquals(LoadError.UNEXPECTED, errorOf(json("{broken")))
+        assertEquals(LoadError.UNEXPECTED, errorOf(json("")))
+        assertEquals(LoadError.TIMEOUT, errorOf(MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)))
+        assertEquals(LoadError.NO_CONNECTION, errorOf(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AT_START)))
+        assertEquals(LoadError.OFFLINE, loadErrorOf(java.net.UnknownHostException("Unable to resolve host")))
     }
 
     @Test fun malformedAndEmptyBodiesDoNotBecomeOn() {
