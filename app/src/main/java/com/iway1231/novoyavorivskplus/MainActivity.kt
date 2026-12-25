@@ -10,7 +10,6 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.ComponentActivity
-import androidx.annotation.StringRes
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -98,7 +97,6 @@ import com.iway1231.novoyavorivskplus.ui.theme.НовояворівськTheme
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
-import java.io.IOException
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.Duration
@@ -219,10 +217,6 @@ private fun formatCountdown(strings: Strings, minutes: Int): String {
     }
 }
 
-/** Says what the user can do; the technical message is in English and names the server. */
-private fun loadErrorText(strings: Strings, error: Exception, @StringRes fallback: Int): String =
-    strings.get(if (error is IOException) R.string.error_no_connection else fallback)
-
 private const val CACHE_REFRESH_MS = 10 * 60 * 1000L
 private const val LINKEDIN_URL = "https://www.linkedin.com/in/ivan-demian-tuchapets-633083158/?isSelfProfile=true"
 
@@ -239,7 +233,9 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
     var waterStatus by remember { mutableStateOf<JsonObject?>(null) }
     var loadingGroups by remember { mutableStateOf(true) }
     var loadingHome by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var error by remember { mutableStateOf<LoadError?>(null) }
+    var groupsError by remember { mutableStateOf<LoadError?>(null) }
+    var serverRestarting by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
     var addressDialogOpen by remember { mutableStateOf(false) }
     var menuOpen by rememberSaveable { mutableStateOf(false) }
@@ -282,7 +278,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
         if (cacheIsFresh) {
             loadingHome = false
         } else if (allowNetwork) try {
-            val freshHome = ApiClient.withTransientRetry {
+            val freshHome = ApiClient.withTransientRetry(onServerRestart = { serverRestarting = true }) {
                 api.getHomeFor(group, address)
             }
             val cachedWaterTime = preferences.getLong("cache_water_time", 0L)
@@ -309,22 +305,37 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
         } catch (e: CancellationException) {
             // The app went to the background; that is not a failure to show.
             loadingHome = false
+            serverRestarting = false
             throw e
         } catch (e: Exception) {
-            error = loadErrorText(strings, e, R.string.error_load_data)
+            error = loadErrorOf(e)
         }
         val cachedPowerTime = preferences.getLong("cache_power_time", 0L)
         val powerCacheIsFresh = !forceRefresh && cachedPowerTime > 0L &&
             System.currentTimeMillis() - cachedPowerTime < CACHE_REFRESH_MS
-        if (allowNetwork && !powerCacheIsFresh) {
+        // The request above has just waited for the server, so there is no point in waiting again.
+        if (allowNetwork && !powerCacheIsFresh && error?.affectsAllRequests != true) {
             powerStatus = try {
-                val freshPower = ApiClient.withTransientRetry { api.getPowerStatus() }
+                val freshPower = ApiClient.withTransientRetry(onServerRestart = { serverRestarting = true }) { api.getPowerStatus() }
                 preferences.edit().putString("cache_power", freshPower.toString()).putLong("cache_power_time", System.currentTimeMillis()).apply()
                 freshPower
-            } catch (_: Exception) {
-                powerStatus
+            } catch (e: CancellationException) {
+                loadingHome = false
+                serverRestarting = false
+                throw e
+            } catch (e: Exception) {
+                val powerError = loadErrorOf(e)
+                if (powerError == LoadError.SCHEDULE_NOT_PUBLISHED) {
+                    // An empty status reads as "no schedule yet", a missing one as a failed check.
+                    powerStatus ?: JsonObject()
+                } else {
+                    // The general status says nothing about Lvivoblenergo addresses.
+                    if (error == null && !group.startsWith(LOE_PREFIX)) error = powerError
+                    powerStatus
+                }
             }
         }
+        if (allowNetwork) serverRestarting = false
         if (scheduleNotifications) OutageNotificationScheduler.rescheduleAll(context, preferences)
         loadingHome = false
     }
@@ -332,27 +343,52 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
     suspend fun refreshAllGroups(forceRefresh: Boolean = false) {
         val targets = (savedLocations.map { it.groupId to it.address } + (selectedGroup to selectedAddress))
             .filter { it.first.isNotBlank() }.distinctBy { homeCacheId(it.first, it.second) }
-        targets.forEach { (group, address) -> loadHome(group, address, forceRefresh = forceRefresh) }
+        for ((group, address) in targets) {
+            loadHome(group, address, forceRefresh = forceRefresh)
+            // The next address would clear this error and wait for the same server again.
+            if (error?.affectsAllRequests == true) break
+        }
         if (selectedGroup.isNotBlank()) loadHome(selectedGroup, allowNetwork = false)
     }
-    LaunchedEffect(Unit) {
-        runCatching { preferences.getString("cache_groups", null)?.let { JsonParser.parseString(it).asJsonArray.map { item -> item.asJsonObject } } }
-            .getOrNull()?.let { groups = it }
-        // Known hours must not wait for the network.
-        loadHome(selectedGroup, allowNetwork = false)
+
+    suspend fun loadGroups() {
+        loadingGroups = true
+        groupsError = null
         try {
-            groups = api.getNaftogazGroups()
+            groups = ApiClient.withTransientRetry(onServerRestart = { serverRestarting = true }) { api.getNaftogazGroups() }
             preferences.edit().putString("cache_groups", groups.joinToString(prefix = "[", postfix = "]") { it.toString() }).putLong("cache_groups_time", System.currentTimeMillis()).apply()
             if (!selectedGroup.startsWith("loe:") && groups.none { it.get("id")?.asString == selectedGroup } && groups.isNotEmpty()) {
                 selectedGroup = groups.first().get("id").asString
                 preferences.edit().putString("naftogaz_group", selectedGroup).apply()
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            error = loadErrorText(strings, e, R.string.error_load_groups)
+            groupsError = loadErrorOf(e)
         } finally {
             loadingGroups = false
+            serverRestarting = false
         }
-        loadHome(selectedGroup)
+    }
+
+    fun retry(group: String, address: String) {
+        scope.launch {
+            // Without the groups no Naftogaz address can be added.
+            if (groups.isEmpty()) loadGroups()
+            if (groupsError?.affectsAllRequests == true && groups.isEmpty()) error = groupsError
+            else loadHome(group, address, forceRefresh = true)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        runCatching { preferences.getString("cache_groups", null)?.let { JsonParser.parseString(it).asJsonArray.map { item -> item.asJsonObject } } }
+            .getOrNull()?.let { groups = it }
+        // Known hours must not wait for the network.
+        loadHome(selectedGroup, allowNetwork = false)
+        loadGroups()
+        val serverError = groupsError?.takeIf { it.affectsAllRequests }
+        // The saved hours are already on the screen; do not wait for the same server twice.
+        if (serverError != null) error = serverError else loadHome(selectedGroup)
     }
 
     LaunchedEffect(lifecycleOwner) {
@@ -382,7 +418,8 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
             now = now,
             loading = loadingHome,
             error = error,
-            onRetry = { scope.launch { loadHome(location.groupId, location.address, forceRefresh = true) } },
+            serverRestarting = serverRestarting,
+            onRetry = { retry(location.groupId, location.address) },
             darkTheme = darkTheme,
             cacheUpdatedAt = detailLocation?.let { item ->
                 preferences.getLong("cache_home_time_${homeCacheId(item.groupId, item.address)}", 0L).takeIf { it > 0L }
@@ -542,7 +579,8 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                 }
             }
         }
-        error?.let { message -> LoadErrorCard(message) { scope.launch { loadHome(selectedGroup, forceRefresh = true) } } }
+        if (serverRestarting) ServerRestartingText()
+        error?.let { LoadErrorCard(it, showingSaved = home != null) { retry(selectedGroup, selectedAddress) } }
         if (loadingHome && home != null) Text(stringResource(R.string.updating_data), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -550,6 +588,10 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
     if (addressDialogOpen) {
         AddressSelectionDialog(
             groups = groups,
+            loading = loadingGroups,
+            error = groupsError,
+            serverRestarting = serverRestarting,
+            onRetry = { scope.launch { loadGroups() } },
             onDismiss = { addressDialogOpen = false },
             onLoeRequest = { addressDialogOpen = false; loeDialogOpen = true },
             onAddressSelected = { group, address ->
@@ -571,6 +613,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
 
     if (loeDialogOpen) {
         LoeAddressDialog(
+            api = api,
             onDismiss = { loeDialogOpen = false },
             onAddressSelected = { group, address, groupLabel ->
                 selectedGroup = "loe:" + group
@@ -618,6 +661,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
 }
 @Composable
 private fun LoeAddressDialog(
+    api: com.iway1231.novoyavorivskplus.api.PowerApi,
     onDismiss: () -> Unit,
     onAddressSelected: (String, String, String) -> Unit
 ) {
@@ -632,22 +676,34 @@ private fun LoeAddressDialog(
     var loading by remember { mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
-    LaunchedEffect(Unit) {
+    var error by remember { mutableStateOf<LoadError?>(null) }
+    var serverRestarting by remember { mutableStateOf(false) }
+    var attempt by remember { mutableStateOf(0) }
+
+    suspend fun load(request: suspend () -> List<String>): List<String> {
         loading = true
-        cities = runCatching { loeValues(ApiClient.api.getLoeCities(), "cities").filter { it in loeOtgCities }.sorted() }.getOrDefault(emptyList())
+        val values = try {
+            ApiClient.withTransientRetry(onServerRestart = { serverRestarting = true }) { request() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = loadErrorOf(e)
+            emptyList()
+        }
         loading = false
+        serverRestarting = false
+        return values
     }
-    LaunchedEffect(city) {
-        if (city.isBlank()) return@LaunchedEffect
-        loading = true
-        streets = runCatching { loeValues(ApiClient.api.getLoeStreets(city), "streets").sorted() }.getOrDefault(emptyList())
+    LaunchedEffect(step, attempt) {
+        // The previous step may have been left before its list arrived.
         loading = false
-    }
-    LaunchedEffect(street) {
-        if (city.isBlank() || street.isBlank()) return@LaunchedEffect
-        loading = true
-        buildings = runCatching { loeValues(ApiClient.api.getLoeBuildings(city, street), "buildings").sortedWith(buildingComparator) }.getOrDefault(emptyList())
-        loading = false
+        serverRestarting = false
+        error = null
+        when (step) {
+            0 -> if (cities.isEmpty()) cities = load { loeValues(api.getLoeCities(), "cities").filter { it in loeOtgCities }.sorted() }
+            1 -> if (streets.isEmpty()) streets = load { loeValues(api.getLoeStreets(city), "streets").sorted() }
+            else -> if (buildings.isEmpty()) buildings = load { loeValues(api.getLoeBuildings(city, street), "buildings").sortedWith(buildingComparator) }
+        }
     }
 
     AlertDialog(
@@ -658,22 +714,24 @@ private fun LoeAddressDialog(
                 if (loading) CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
                 OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.search)) })
                 Spacer(Modifier.height(8.dp))
-                when (step) {
+                if (serverRestarting) ServerRestartingText()
+                error?.let { LoadErrorCard(it, showingSaved = false) { attempt++ } }
+                if (error == null) when (step) {
                     0 -> LazyColumn(Modifier.height(340.dp)) {
                         items(cities.filter { query.isBlank() || it.contains(query, true) }) { item ->
-                            Button({ city = item; street = ""; query = ""; step = 1 }, Modifier.fillMaxWidth().padding(vertical = 3.dp)) { Text(item) }
+                            Button({ city = item; streets = emptyList(); street = ""; query = ""; step = 1 }, Modifier.fillMaxWidth().padding(vertical = 3.dp)) { Text(item) }
                         }
                     }
                     1 -> LazyColumn(Modifier.height(340.dp)) {
                         items(streets.filter { query.isBlank() || it.contains(query, true) }) { item ->
-                            Button({ street = item; query = ""; step = 2 }, Modifier.fillMaxWidth().padding(vertical = 3.dp)) { Text(item) }
+                            Button({ street = item; buildings = emptyList(); query = ""; step = 2 }, Modifier.fillMaxWidth().padding(vertical = 3.dp)) { Text(item) }
                         }
                     }
                     else -> LazyColumn(Modifier.height(340.dp)) {
                         items(buildings.filter { query.isBlank() || it.contains(query, true) }) { item ->
                             Button(onClick = {
                                 scope.launch {
-                                    val result = runCatching { ApiClient.withTransientRetry { ApiClient.api.lookupLoe(city, street, item) } }.getOrNull()
+                                    val result = runCatching { ApiClient.withTransientRetry { api.lookupLoe(city, street, item) } }.getOrNull()
                                     val loe = result?.get("loe")?.takeIf { it.isJsonObject }?.asJsonObject
                                     val gpv = loe?.get("gpv")?.takeUnless { it.isJsonNull }?.asString
                                     val gav = loe?.get("gav")?.takeUnless { it.isJsonNull }?.asString
@@ -961,10 +1019,16 @@ private fun AboutScreen(onBack: () -> Unit) {
     }
 }
 @Composable
-private fun LoadErrorCard(message: String, onRetry: () -> Unit) {
+private fun ServerRestartingText() {
+    Text(stringResource(R.string.server_restarting), color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+}
+
+@Composable
+private fun LoadErrorCard(error: LoadError, showingSaved: Boolean, onRetry: () -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF1F0)), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.padding(16.dp)) {
-            Text(message, color = Color(0xFF9F3028), style = MaterialTheme.typography.bodyMedium)
+            Text(stringResource(error.message), color = Color(0xFF9F3028), style = MaterialTheme.typography.bodyMedium)
+            if (showingSaved) Text(stringResource(R.string.error_showing_saved), color = Color(0xFF9F3028), style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(8.dp))
             Text(stringResource(R.string.retry), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clickable(onClick = onRetry))
@@ -979,7 +1043,8 @@ private fun LocationDetailsScreen(
     powerStatus: JsonObject?,
     now: LocalDateTime,
     loading: Boolean,
-    error: String?,
+    error: LoadError?,
+    serverRestarting: Boolean,
     onRetry: () -> Unit,
     darkTheme: Boolean,
         cacheUpdatedAt: Long?,
@@ -1015,7 +1080,8 @@ private fun LocationDetailsScreen(
             } else source
             ServiceCard(section, darkTheme, now.toLocalDate())
         }
-        error?.let { message -> LoadErrorCard(message, onRetry) }
+        if (serverRestarting) ServerRestartingText()
+        error?.let { LoadErrorCard(it, showingSaved = home != null, onRetry) }
     }
         BackArrowButton(onBack, Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 12.dp, top = 8.dp))
     }
@@ -1073,6 +1139,10 @@ private fun loeValues(element: JsonElement?, key: String): List<String> {
 @Composable
 private fun AddressSelectionDialog(
     groups: List<JsonObject>,
+    loading: Boolean,
+    error: LoadError?,
+    serverRestarting: Boolean,
+    onRetry: () -> Unit,
     onDismiss: () -> Unit,
     onLoeRequest: () -> Unit = {},
     onAddressSelected: (String, String) -> Unit
@@ -1167,7 +1237,11 @@ private fun AddressSelectionDialog(
                         Spacer(Modifier.height(8.dp))
                         OutlinedTextField(value = placeQuery, onValueChange = { placeQuery = it }, modifier = Modifier.fillMaxWidth(), singleLine = true, label = { Text(stringResource(R.string.settlement_name)) })
                         Spacer(Modifier.height(8.dp))
-                        if (filteredPlaces.isEmpty()) Text(stringResource(R.string.settlement_not_found), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (groups.isEmpty() && loading) {
+                            CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+                            if (serverRestarting) ServerRestartingText()
+                        } else if (groups.isEmpty() && error != null) LoadErrorCard(error, showingSaved = false, onRetry)
+                        else if (filteredPlaces.isEmpty()) Text(stringResource(R.string.settlement_not_found), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         else LazyColumn(modifier = Modifier.height(340.dp)) {
                             items(filteredPlaces) { place ->
                                 Button(onClick = {
