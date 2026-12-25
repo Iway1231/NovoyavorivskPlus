@@ -29,4 +29,6 @@ class KyivDateTest {
         assertEquals(today, initialScheduleDay(today, today))
         assertEquals(today.plusDays(1), initialScheduleDay(today.plusDays(1), today))
     }
+
+    @Test fun zoneNameIsKnownToOldPhones() = assertEquals("Europe/Kiev", KYIV_ZONE.id)
 }
