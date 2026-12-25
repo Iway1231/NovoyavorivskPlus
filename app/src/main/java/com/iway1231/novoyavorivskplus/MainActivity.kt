@@ -258,6 +258,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
     var showDetails by remember { mutableStateOf(false) }
     var editingLocation by remember { mutableStateOf<SavedLocation?>(null) }
     var nicknameDraft by remember { mutableStateOf("") }
+    var namingNewAddress by remember { mutableStateOf(false) }
     var detailLocation by remember { mutableStateOf<SavedLocation?>(null) }
     var now by remember { mutableStateOf(LocalDateTime.now(KYIV_ZONE)) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
@@ -531,6 +532,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                             }
                             AppIcon(R.drawable.ic_edit, MaterialTheme.colorScheme.primary, 22.dp, stringResource(R.string.rename_address), Modifier.clickable {
                                 editingLocation = location
+                                namingNewAddress = false
                                 nicknameDraft = location.nickname
                             }.padding(8.dp))
                             AppIcon(R.drawable.ic_close, MaterialTheme.colorScheme.onSurfaceVariant, 22.dp, stringResource(R.string.delete_address), Modifier.clickable {
@@ -615,6 +617,14 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
         }
     }
 
+    // The address is already saved here, so closing the name dialog does not lose it.
+    fun nameNewAddress(address: String) {
+        val location = savedLocations.first { it.address == address }
+        nicknameDraft = if (location.nickname == address) "" else location.nickname
+        namingNewAddress = true
+        editingLocation = location
+    }
+
     if (addressDialogOpen) {
         AddressSelectionDialog(
             groups = groups,
@@ -629,13 +639,14 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                 selectedAddress = address
                 showDetails = false
                 detailLocation = null
-                savedLocations = (savedLocations.filterNot { it.address == address } + SavedLocation(group, address, address, group))
+                savedLocations = savedLocations.withAddress(group, address, group)
                 saveLocations(preferences, savedLocations)
                 preferences.edit()
                     .putString("naftogaz_group", group)
                     .putString("selected_address", address)
                     .apply()
                 addressDialogOpen = false
+                nameNewAddress(address)
                 scope.launch { loadHome(group) }
             }
         )
@@ -650,10 +661,11 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                 selectedAddress = address
                 showDetails = false
                 detailLocation = null
-                savedLocations = (savedLocations.filterNot { it.address == address } + SavedLocation("loe:" + group, address, address, groupLabel))
+                savedLocations = savedLocations.withAddress("loe:" + group, address, groupLabel)
                 saveLocations(preferences, savedLocations)
                 preferences.edit().putString("selected_address", address).apply()
                 loeDialogOpen = false
+                nameNewAddress(address)
                 scope.launch { loadHome("loe:" + group) }
             }
         )
@@ -662,15 +674,22 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
     editingLocation?.let { location ->
         AlertDialog(
             onDismissRequest = { editingLocation = null },
-            title = { Text(stringResource(R.string.address_name)) },
+            title = { Text(stringResource(if (namingNewAddress) R.string.address_added else R.string.address_name)) },
             text = {
-                OutlinedTextField(
-                    value = nicknameDraft,
-                    onValueChange = { nicknameDraft = it },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text(stringResource(R.string.address_name_hint)) }
-                )
+                Column {
+                    if (namingNewAddress) {
+                        Text(strings.displayAddress(location.address), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(10.dp))
+                    }
+                    OutlinedTextField(
+                        value = nicknameDraft,
+                        onValueChange = { nicknameDraft = it },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text(stringResource(if (namingNewAddress) R.string.address_name_optional else R.string.address_name_hint)) },
+                        supportingText = if (namingNewAddress) ({ Text(stringResource(R.string.address_name_hint)) }) else null
+                    )
+                }
             },
             confirmButton = {
                 Button(onClick = {
@@ -685,7 +704,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                 }) { Text(stringResource(R.string.save)) }
             },
             dismissButton = {
-                Button(onClick = { editingLocation = null }) { Text(stringResource(R.string.cancel)) }
+                Button(onClick = { editingLocation = null }) { Text(stringResource(if (namingNewAddress) R.string.skip else R.string.cancel)) }
             }
         )
     }

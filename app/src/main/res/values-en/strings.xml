@@ -22,6 +22,9 @@
     <string name="updating_data">Updating data…</string>
     <string name="address_name">Address name</string>
     <string name="address_name_hint">For example: Cottage or My home</string>
+    <string name="address_added">Address added</string>
+    <string name="address_name_optional">Name (optional)</string>
+    <string name="skip">Skip</string>
     <string name="retry">Try again</string>
     <string name="error_offline">You seem to be offline. Check Wi-Fi or mobile data.</string>
     <string name="error_timeout">The server is taking too long to answer. Your internet may be slow.</string>
