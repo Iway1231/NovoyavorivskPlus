@@ -101,8 +101,9 @@ class ElectricityWidget : AppWidgetProvider() {
         }
 
         /**
-         * Android 12+ allows an exact alarm without a permission only to apps
-         * free of battery optimization, which the app asks for at its first start.
+         * Android 12+ allows an exact alarm only with the permission offered in
+         * the menu, or to apps free of battery optimization, which the app asks
+         * for at its first start.
          * The alarm does not wake the phone: nobody looks at the widget while it sleeps.
          */
         @SuppressLint("ScheduleExactAlarm", "MissingPermission")

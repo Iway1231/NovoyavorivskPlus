@@ -133,11 +133,13 @@
     <!-- Notifications -->
     <string name="operator_naftogaz">Naftogaz Teplo</string>
     <string name="operator_loe">Lvivoblenergo</string>
-    <string name="reminder_title">Power outage coming up</string>
-    <string name="reminder_text">In %1$d min, starts at %2$s</string>
-    <string name="reminder_text_address">%1$s: in %2$d min, starts at %3$s</string>
+    <!-- %1$s is a clock time, such as 16:30 -->
+    <string name="reminder_title">Power outage at %1$s</string>
+    <string name="reminder_no_address">According to the schedule</string>
+    <string name="exact_reminders_title">On-time reminders</string>
+    <string name="exact_reminders_text">Android may currently delay outage reminders. To get them on time, allow “Alarms &amp; reminders” for this app in the phone settings.</string>
+    <string name="open_settings">Open settings</string>
     <string name="reminder_test_address">Test address</string>
-    <string name="reminder_test_time">test</string>
     <string name="new_schedules_channel">New schedules: %1$s</string>
     <string name="schedule_changed_title">Attention: the schedule has changed</string>
     <string name="schedule_changed_text">Check the updated schedule: %1$s</string>

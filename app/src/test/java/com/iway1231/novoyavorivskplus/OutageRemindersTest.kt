@@ -37,13 +37,22 @@ class OutageRemindersTest {
         assertEquals(6, reminders.size)
     }
 
-    @Test fun onlyFutureRemindersArePlanned() {
-        assertEquals(listOf(10), planReminders(listOf("Дім" to card("14:00-18:00")), at(13, 40)).map { it.lead })
+    @Test fun remindersAreKeptUntilTheOutageStarts() {
+        // Android may still hold the alarms of 13:30 and 13:40.
+        assertEquals(listOf(30, 20, 10), planReminders(listOf("Дім" to card("14:00-18:00")), at(13, 45)).map { it.lead })
+        assertTrue(planReminders(listOf("Дім" to card("14:00-18:00")), at(14)).isEmpty())
         assertTrue(planReminders(listOf("Дім" to card("14:00-18:00", date = "2026-12-23")), at(12)).isEmpty())
         assertTrue(planReminders(listOf("Дім" to JsonObject()), at(12)).isEmpty())
         // Tomorrow's schedule, including a reminder that falls on today.
         val tomorrow = planReminders(listOf("Дім" to card("00:00-04:00", date = "2026-12-25")), at(12))
         assertEquals(at(23, 30), tomorrow.first().trigger)
+    }
+
+    @Test fun remindersOfOneOutageShareANotification() {
+        val reminders = planReminders(listOf("Дім" to card("14:00-18:00", "20:00-22:00")), at(12))
+        assertEquals(listOf(3, 3), reminders.groupBy { it.notificationId }.map { it.value.size })
+        assertEquals(reminders.map { it.start }.distinct().size, reminders.map { it.notificationId }.distinct().size)
+        reminders.forEach { assertEquals(it.start.atZone(KYIV_ZONE).toInstant().toEpochMilli(), it.startMillis) }
     }
 
     @Test fun idIsStableUniqueAndKeepsTheTime() {

@@ -133,11 +133,13 @@
     <!-- Notifications -->
     <string name="operator_naftogaz">Naftogaz Teplo</string>
     <string name="operator_loe">Lvivoblenergo</string>
-    <string name="reminder_title">Zbliża się wyłączenie prądu</string>
-    <string name="reminder_text">Za %1$d min, początek o %2$s</string>
-    <string name="reminder_text_address">%1$s: za %2$d min, początek o %3$s</string>
+    <!-- %1$s is a clock time, such as 16:30 -->
+    <string name="reminder_title">Wyłączenie prądu o %1$s</string>
+    <string name="reminder_no_address">Według harmonogramu</string>
+    <string name="exact_reminders_title">Punktualne przypomnienia</string>
+    <string name="exact_reminders_text">Android może teraz opóźniać przypomnienia o wyłączeniach. Aby przychodziły na czas, włącz dla aplikacji uprawnienie „Alarmy i przypomnienia” w ustawieniach telefonu.</string>
+    <string name="open_settings">Otwórz ustawienia</string>
     <string name="reminder_test_address">Adres testowy</string>
-    <string name="reminder_test_time">test</string>
     <string name="new_schedules_channel">Nowe harmonogramy: %1$s</string>
     <string name="schedule_changed_title">Uwaga: harmonogram się zmienił</string>
     <string name="schedule_changed_text">Sprawdź zaktualizowany harmonogram: %1$s</string>
