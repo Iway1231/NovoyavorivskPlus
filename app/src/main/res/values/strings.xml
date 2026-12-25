@@ -148,9 +148,23 @@
     <string name="reminder_test_address">Тестова адреса</string>
     <string name="new_schedules_channel">Нові графіки: %1$s</string>
     <string name="schedule_changed_title">Увага: графік змінився</string>
-    <string name="schedule_changed_text">Перевірте оновлений графік: %1$s</string>
     <string name="schedule_published_title">З’явився новий графік</string>
-    <string name="schedule_published_text">Опубліковано графік відключень: %1$s</string>
+
+    <!-- Outages outside the schedule, and changes of the schedule -->
+    <string name="notice_emergency">Аварійне відключення</string>
+    <string name="notice_repair">Ремонтні роботи</string>
+    <string name="notice_switching">Оперативні перемикання</string>
+    <string name="notice_end_unknown">з %1$s, час увімкнення невідомий</string>
+    <string name="notice_hours_estimated">%1$s – орієнтовно %2$s</string>
+    <string name="notice_restored_at">Світло відновлено о %1$s</string>
+    <string name="notice_possible">Можливо, це стосується й вашої адреси: у повідомленні оператора цього точно не вказано.</string>
+    <string name="notice_unconfirmed">Можливе відключення поза графіком</string>
+    <string name="notice_channel">Аварії та ремонтні роботи</string>
+    <string name="schedule_changed_at">Графік змінено о %1$s</string>
+    <string name="schedule_changed_short">Графік змінено</string>
+    <string name="schedule_cancelled_at">Відключення скасовано о %1$s</string>
+    <string name="schedule_cancelled_title">Відключення скасовано</string>
+    <string name="schedule_no_more_outages">відключень більше немає</string>
 
     <!-- New version of the app -->
     <string name="update_channel">Нові версії застосунку</string>

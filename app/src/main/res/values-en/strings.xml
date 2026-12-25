@@ -148,9 +148,23 @@
     <string name="reminder_test_address">Test address</string>
     <string name="new_schedules_channel">New schedules: %1$s</string>
     <string name="schedule_changed_title">Attention: the schedule has changed</string>
-    <string name="schedule_changed_text">Check the updated schedule: %1$s</string>
     <string name="schedule_published_title">A new schedule is out</string>
-    <string name="schedule_published_text">Outage schedule published: %1$s</string>
+
+    <!-- Outages outside the schedule, and changes of the schedule -->
+    <string name="notice_emergency">Emergency outage</string>
+    <string name="notice_repair">Repair works</string>
+    <string name="notice_switching">Grid switching</string>
+    <string name="notice_end_unknown">from %1$s, end time unknown</string>
+    <string name="notice_hours_estimated">%1$s – about %2$s</string>
+    <string name="notice_restored_at">Power restored at %1$s</string>
+    <string name="notice_possible">This may concern your address too: the operator did not say so clearly.</string>
+    <string name="notice_unconfirmed">There may be an outage outside the schedule</string>
+    <string name="notice_channel">Emergencies and repair works</string>
+    <string name="schedule_changed_at">Schedule changed at %1$s</string>
+    <string name="schedule_changed_short">Schedule changed</string>
+    <string name="schedule_cancelled_at">Outages cancelled at %1$s</string>
+    <string name="schedule_cancelled_title">Outages cancelled</string>
+    <string name="schedule_no_more_outages">no more outages</string>
 
     <!-- New version of the app -->
     <string name="update_channel">New app versions</string>
