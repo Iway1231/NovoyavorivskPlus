@@ -16,6 +16,8 @@
     <string name="add_address">Add address</string>
     <string name="my_address">MY ADDRESS</string>
     <string name="change_address">Change address</string>
+    <string name="rename_address">Rename address</string>
+    <string name="delete_address">Delete address</string>
     <string name="outage_group">OUTAGE GROUP</string>
     <string name="updating_data">Updating data…</string>
     <string name="address_name">Address name</string>

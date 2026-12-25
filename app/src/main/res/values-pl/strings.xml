@@ -16,6 +16,8 @@
     <string name="add_address">Dodaj adres</string>
     <string name="my_address">MÓJ ADRES</string>
     <string name="change_address">Zmień adres</string>
+    <string name="rename_address">Zmień nazwę adresu</string>
+    <string name="delete_address">Usuń adres</string>
     <string name="outage_group">GRUPA WYŁĄCZEŃ</string>
     <string name="updating_data">Aktualizujemy dane…</string>
     <string name="address_name">Nazwa adresu</string>

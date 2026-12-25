@@ -16,6 +16,8 @@
     <string name="add_address">Додати адресу</string>
     <string name="my_address">МОЯ АДРЕСА</string>
     <string name="change_address">Змінити адресу</string>
+    <string name="rename_address">Змінити назву адреси</string>
+    <string name="delete_address">Видалити адресу</string>
     <string name="outage_group">ГРУПА ВІДКЛЮЧЕНЬ</string>
     <string name="updating_data">Оновлюємо дані…</string>
     <string name="address_name">Назва адреси</string>
