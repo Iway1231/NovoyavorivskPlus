@@ -34,6 +34,30 @@
             </intent-filter>
         </receiver>
 
+        <!-- Exported for the home screen; the system alone may send APPWIDGET_UPDATE. -->
+        <receiver
+            android:name=".ElectricityWidget"
+            android:exported="true"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_electricity_info" />
+        </receiver>
+
+        <activity
+            android:name=".ElectricityWidgetSettingsActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.WidgetSettings">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
