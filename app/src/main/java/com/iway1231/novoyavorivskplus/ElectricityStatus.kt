@@ -6,10 +6,8 @@ import com.google.gson.JsonNull
 import com.google.gson.JsonObject
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.ZoneId
 
 private const val LOE_PREFIX = "loe:"
-private val KYIV: ZoneId = ZoneId.of("Europe/Kyiv")
 internal const val INCOMPLETE_SCHEDULE_NOTE = "Графік прочитано не повністю, можливі ще відключення"
 private val HOURS = Regex("^\\s*(\\d{1,2}:\\d{2})\\s*-\\s*(\\d{1,2}:\\d{2})\\s*$")
 
@@ -64,12 +62,14 @@ internal fun addressSpecificElectricity(
     status: JsonObject?,
     selectedAddress: String,
     selectedGroup: String,
-    now: LocalDateTime = LocalDateTime.now(KYIV)
+    now: LocalDateTime = LocalDateTime.now(KYIV_ZONE)
 ): JsonObject {
     val result = groupSection.deepCopy()
     result.add("intervals", JsonArray())
     result.add("outages", JsonArray())
     result.add("details", JsonArray())
+    // The answer below comes from the general status, not from this section.
+    result.remove("source_available")
     if (status == null) {
         result.addProperty("status", "UNKNOWN")
         result.addProperty("title", "Не вдалося перевірити відключення")
@@ -245,7 +245,7 @@ internal enum class ScheduleChange { NONE, PUBLISHED, CHANGED }
 internal fun scheduleChange(
     old: JsonObject?,
     new: JsonObject?,
-    now: LocalDateTime = LocalDateTime.now(KYIV)
+    now: LocalDateTime = LocalDateTime.now(KYIV_ZONE)
 ): ScheduleChange {
     val date = new?.scheduleDate() ?: return ScheduleChange.NONE
     fun remainingHours(section: JsonObject): Set<Pair<Int, Int>> = section.array("intervals")

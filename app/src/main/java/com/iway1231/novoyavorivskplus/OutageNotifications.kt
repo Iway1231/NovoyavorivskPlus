@@ -78,7 +78,7 @@ object OutageNotificationScheduler {
         val dateText = section?.get("date")?.takeUnless { it.isJsonNull }?.asString ?: return clearIds(preferences)
         val date = runCatching { LocalDate.parse(dateText) }.getOrNull() ?: return clearIds(preferences)
         val intervals = section.get("intervals")?.takeIf { it.isJsonArray }?.asJsonArray ?: return clearIds(preferences)
-        val now = LocalDateTime.now()
+        val now = LocalDateTime.now(KYIV_ZONE)
         intervals.forEachIndexed { index, element ->
             if (!element.isJsonObject) return@forEachIndexed
             val item = element.asJsonObject
@@ -92,7 +92,7 @@ object OutageNotificationScheduler {
             leads.forEach { lead ->
                 val trigger = outageStart.minusMinutes(lead.toLong())
                 if (!trigger.isAfter(now)) return@forEach
-                val id = (trigger.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() xor index.toLong() xor lead.toLong()).toInt() and Int.MAX_VALUE
+                val id = (trigger.atZone(KYIV_ZONE).toInstant().toEpochMilli() xor index.toLong() xor lead.toLong()).toInt() and Int.MAX_VALUE
                 val intent = Intent(context, OutageNotificationReceiver::class.java)
                     .putExtra("minutes_before", lead)
                     .putExtra("address", address)
@@ -104,7 +104,7 @@ object OutageNotificationScheduler {
                 )
                 alarm.setAndAllowWhileIdle(
                     AlarmManager.RTC_WAKEUP,
-                    trigger.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli(),
+                    trigger.atZone(KYIV_ZONE).toInstant().toEpochMilli(),
                     pending
                 )
                 newIds += id.toString()
