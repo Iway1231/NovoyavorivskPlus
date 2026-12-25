@@ -348,6 +348,8 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
             home = home,
             powerStatus = powerStatus,
             loading = loadingHome,
+            error = error,
+            onRetry = { scope.launch { loadHome(location.groupId, forceRefresh = true) } },
             darkTheme = darkTheme,
             cacheUpdatedAt = detailLocation?.let { item ->
                 val cacheId = (if (item.groupId.startsWith("loe:")) "loe_" else "naftogaz_") + item.groupId.removePrefix("loe:").replace(".", "_")
@@ -506,27 +508,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                 }
             }
         }
-        Text("Стан послуг", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-        if (loadingHome && home == null) {
-            Box(Modifier.fillMaxWidth().padding(36.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        }
-        home?.getAsJsonArray("sections")?.forEach { element ->
-            val sourceSection = element.asJsonObject
-            val section = if (sourceSection.get("id")?.asString == "electricity" && selectedAddress.isNotBlank()) {
-                addressSpecificElectricity(sourceSection, powerStatus, selectedAddress, selectedGroup)
-            } else sourceSection
-            ServiceCard(section, darkTheme)
-        }
-        if (error != null) {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF1F0)), shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(error ?: "", color = Color(0xFF9F3028), style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Спробувати ще раз", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable { scope.launch { loadHome(selectedGroup, forceRefresh = true) } })
-                }
-            }
-        }
+        error?.let { message -> LoadErrorCard(message) { scope.launch { loadHome(selectedGroup, forceRefresh = true) } } }
         if (loadingHome && home != null) Text("Оновлюємо дані…", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -905,11 +887,25 @@ private fun AboutScreen(onBack: () -> Unit) {
     }
 }
 @Composable
+private fun LoadErrorCard(message: String, onRetry: () -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF1F0)), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp)) {
+            Text(message, color = Color(0xFF9F3028), style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(8.dp))
+            Text("Спробувати ще раз", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clickable(onClick = onRetry))
+        }
+    }
+}
+
+@Composable
 private fun LocationDetailsScreen(
     location: SavedLocation,
     home: JsonObject?,
     powerStatus: JsonObject?,
     loading: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
     darkTheme: Boolean,
         cacheUpdatedAt: Long?,
     onBack: () -> Unit
@@ -943,6 +939,7 @@ private fun LocationDetailsScreen(
             } else source
             ServiceCard(section, darkTheme)
         }
+        error?.let { message -> LoadErrorCard(message, onRetry) }
     }
         BackArrowButton(onBack, Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 12.dp, top = 8.dp))
     }

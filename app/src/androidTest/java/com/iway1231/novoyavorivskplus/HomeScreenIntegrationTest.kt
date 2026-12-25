@@ -74,6 +74,11 @@ class HomeScreenIntegrationTest {
         }
     }
 
+    private fun openAddress(name: String) {
+        waitText(name)
+        compose.onNodeWithText(name).performScrollTo().performClick()
+    }
+
     private fun screenshot(name: String) {
         compose.waitForIdle()
         Thread.sleep(1200)
@@ -97,8 +102,14 @@ class HomeScreenIntegrationTest {
 
     @Test fun homeLoadsServicesAndSwitchesGroupsWithoutMixing() {
         start()
+        waitText("Дім 4.1")
+        compose.onNodeWithText("Стан послуг").assertDoesNotExist()
+        compose.onNodeWithText("Водопостачання").assertDoesNotExist()
+        openAddress("Дім 2.2")
         waitText("14:00–18:00")
+        waitText("Електроенергія")
         waitText("Водопостачання")
+        compose.onNodeWithContentDescription("Назад").performClick()
         assertTrue(server.takeRequest().path!!.contains("/api/v1/naftogaz/groups"))
         screenshot("fresh")
         compose.onNodeWithText("Дім 4.1").performScrollTo().performClick()
@@ -121,7 +132,9 @@ class HomeScreenIntegrationTest {
 
     @Test fun serverFailureAndManualRecovery() {
         start()
+        openAddress("Дім 2.2")
         waitText("14:00–18:00")
+        compose.onNodeWithContentDescription("Назад").performClick()
         mode.set("DISCONNECTED")
         compose.onNodeWithContentDescription("Меню").performClick()
         compose.onNodeWithText("Оновити дані").performScrollTo().performClick()
@@ -132,14 +145,24 @@ class HomeScreenIntegrationTest {
         mode.set("FRESH")
         compose.onNodeWithText("Спробувати ще раз").performScrollTo().performClick()
         compose.waitUntil(15_000) { compose.onAllNodesWithText("Спробувати ще раз").fetchSemanticsNodes().isEmpty() }
+        openAddress("Дім 2.2")
+        waitText("14:00–18:00")
+    }
+
+    @Test fun firstLoadFailureIsExplainedInsideTheAddress() {
+        mode.set("DISCONNECTED")
+        start()
+        openAddress("Дім 2.2")
+        waitText("Спробувати ще раз")
+        mode.set("FRESH")
+        compose.onNodeWithText("Спробувати ще раз").performScrollTo().performClick()
         waitText("14:00–18:00")
     }
 
     @Test fun longGroupNameRemainsAccessible() {
         mode.set("LONG")
         start()
-        waitText("14:00–18:00")
-        compose.onNodeWithText("Житловий масив Новояворівської територіальної громади група 4.1").performScrollTo().performClick()
+        openAddress("Житловий масив Новояворівської територіальної громади група 4.1")
         waitText("Група 4.1")
         screenshot("long-group")
     }
@@ -147,6 +170,7 @@ class HomeScreenIntegrationTest {
     private fun checkSchedule(state: String, label: String, image: String) {
         mode.set(state)
         start()
+        openAddress("Дім 2.2")
         waitText(label)
         waitText("Водопостачання")
         if (state in listOf("STALE", "UNKNOWN", "MISSING")) screenshot(image)
