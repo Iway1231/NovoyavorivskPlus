@@ -61,6 +61,8 @@ class ElectricityWidget : AppWidgetProvider() {
         private const val NAME_MIN_HEIGHT_DP = 72
         private const val UPDATED_MIN_HEIGHT_DP = 100
         private const val ICON_MIN_WIDTH_DP = 160
+        private const val LARGE_MIN_WIDTH_DP = 130
+        private const val LARGE_MIN_HEIGHT_DP = 148
 
         internal fun settings(context: Context): SharedPreferences =
             context.getSharedPreferences("settings", Context.MODE_PRIVATE)
@@ -90,9 +92,12 @@ class ElectricityWidget : AppWidgetProvider() {
                     null
                 } else {
                     val state = locationState(strings, preferences, location, now)
-                    manager.updateAppWidget(id, sizedViews(manager.getAppWidgetOptions(id)) { width, height ->
-                        stateViews(context, strings, preferences, location, state, now, width, height)
-                    })
+                    val updated = updatedText(strings, preferences, location, now)
+                    manager.updateAppWidget(id, sizedViews(
+                        context, manager.getAppWidgetOptions(id),
+                        compact = { width, height -> compactViews(context, strings, location, state, updated, width, height) },
+                        large = { largeViews(context, strings, location, state, updated) }
+                    ))
                     state.validUntil
                 }
             }.filterNotNull().minOrNull()
@@ -125,41 +130,101 @@ class ElectricityWidget : AppWidgetProvider() {
         }
 
         /** Android 12+ picks the view by the real size, older versions report the portrait size. */
-        private fun sizedViews(options: Bundle, build: (width: Int, height: Int) -> RemoteViews): RemoteViews {
+        private fun sizedViews(
+            context: Context, options: Bundle, compact: (width: Int, height: Int) -> RemoteViews, large: () -> RemoteViews
+        ): RemoteViews {
+            // A larger font needs more room for the same lines.
+            val largeHeight = (LARGE_MIN_HEIGHT_DP * context.resources.configuration.fontScale.coerceAtLeast(1f)).toInt()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 val widths = listOf(1, ICON_MIN_WIDTH_DP)
                 val heights = listOf(1, NAME_MIN_HEIGHT_DP, UPDATED_MIN_HEIGHT_DP)
-                return RemoteViews(widths.flatMap { width ->
-                    heights.map { height -> SizeF(width.toFloat(), height.toFloat()) to build(width, height) }
-                }.toMap())
+                val views = widths.flatMap { width ->
+                    heights.map { height -> SizeF(width.toFloat(), height.toFloat()) to compact(width, height) }
+                }
+                return RemoteViews(views.toMap() + (SizeF(LARGE_MIN_WIDTH_DP.toFloat(), largeHeight.toFloat()) to large()))
             }
             val width = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 } ?: ICON_MIN_WIDTH_DP
             val height = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT).takeIf { it > 0 } ?: NAME_MIN_HEIGHT_DP
-            return build(width, height)
+            return if (width >= LARGE_MIN_WIDTH_DP && height >= largeHeight) large() else compact(width, height)
         }
 
-        private fun stateViews(
-            context: Context, strings: Strings, preferences: SharedPreferences, location: SavedLocation,
-            state: WidgetState, now: LocalDateTime, width: Int, height: Int
-        ): RemoteViews {
-            val (title, color, icon) = when (state.state) {
-                ElectricityState.ON -> Triple(R.string.power_expected, R.color.widget_on, R.drawable.ic_widget_on)
-                ElectricityState.OFF -> Triple(R.string.outage_now, R.color.widget_off, R.drawable.ic_widget_off)
-                ElectricityState.UNKNOWN -> Triple(R.string.widget_unknown, R.color.widget_muted, R.drawable.ic_widget_unknown)
-            }
-            val updated = updatedText(strings, preferences, location, now)
-            return RemoteViews(context.packageName, R.layout.widget_electricity).apply {
-                setTextViewText(R.id.widget_name, strings.displayAddress(location.nickname))
-                setTextViewText(R.id.widget_title, strings.get(title))
-                setThemedTextColor(context, R.id.widget_title, color)
-                setTextViewText(R.id.widget_detail, forecastText(strings, state.forecast))
-                setTextViewText(R.id.widget_updated, updated)
-                setImageViewResource(R.id.widget_icon, icon)
-                setViewVisibility(R.id.widget_icon, visibleIf(width >= ICON_MIN_WIDTH_DP))
-                setViewVisibility(R.id.widget_name, visibleIf(height >= NAME_MIN_HEIGHT_DP))
-                setViewVisibility(R.id.widget_updated, visibleIf(updated != null && height >= UPDATED_MIN_HEIGHT_DP))
-                setOnClickPendingIntent(R.id.widget_root, openAppIntent(context))
-            }
+        private fun compactViews(
+            context: Context, strings: Strings, location: SavedLocation, state: WidgetState, updated: String?, width: Int, height: Int
+        ): RemoteViews = RemoteViews(context.packageName, R.layout.widget_electricity).apply {
+            setTextViewText(R.id.widget_name, strings.displayAddress(location.nickname))
+            setTextViewText(R.id.widget_title, strings.get(titleOf(state.state)))
+            setThemedTextColor(context, R.id.widget_title, colorOf(state.state))
+            setTextViewText(R.id.widget_detail, forecastText(strings, state.forecast))
+            setTextViewText(R.id.widget_updated, updated)
+            setImageViewResource(R.id.widget_icon, iconOf(state.state))
+            setViewVisibility(R.id.widget_icon, visibleIf(width >= ICON_MIN_WIDTH_DP))
+            setViewVisibility(R.id.widget_name, visibleIf(height >= NAME_MIN_HEIGHT_DP))
+            setViewVisibility(R.id.widget_updated, visibleIf(updated != null && height >= UPDATED_MIN_HEIGHT_DP))
+            setOnClickPendingIntent(R.id.widget_root, openAppIntent(context))
+        }
+
+        /** The hours now and the hours after them, one under the other. */
+        private fun largeViews(
+            context: Context, strings: Strings, location: SavedLocation, state: WidgetState, updated: String?
+        ): RemoteViews = RemoteViews(context.packageName, R.layout.widget_electricity_large).apply {
+            val texts = largeTexts(strings, state)
+            setImageViewResource(R.id.widget_icon, iconOf(state.state))
+            setTextViewText(R.id.widget_name, strings.displayAddress(location.nickname))
+            setTextViewText(R.id.widget_updated, updated)
+            setViewVisibility(R.id.widget_updated, visibleIf(updated != null))
+            setTextViewText(R.id.widget_now, texts.now)
+            setThemedTextColor(context, R.id.widget_now, colorOf(state.state))
+            setTextViewText(R.id.widget_now_text, texts.nowText)
+            setTextViewText(R.id.widget_next, texts.next)
+            setViewVisibility(R.id.widget_next, visibleIf(texts.next != null))
+            setThemedTextColor(context, R.id.widget_next, colorOf(state.periods.last().state))
+            setTextViewText(R.id.widget_next_text, texts.nextText)
+            setViewVisibility(R.id.widget_next_text, visibleIf(texts.nextText != null))
+            setOnClickPendingIntent(R.id.widget_root, openAppIntent(context))
+        }
+
+        internal data class LargeTexts(val now: String, val nowText: String, val next: String?, val nextText: String?)
+
+        internal fun largeTexts(strings: Strings, state: WidgetState): LargeTexts {
+            val now = state.periods.first()
+            val next = state.periods.getOrNull(1)
+            val title = strings.get(titleOf(now.state))
+            val forecast = forecastText(strings, state.forecast)
+            return LargeTexts(
+                now = now.hours?.let(::hoursText) ?: title,
+                nowText = when {
+                    now.hours != null -> title
+                    // The hours of the next outage have a line of their own.
+                    next != null -> strings.get(R.string.widget_no_state_now)
+                    else -> forecast
+                },
+                next = next?.hours?.let(::hoursText),
+                nextText = when {
+                    next == null -> forecast.takeIf { now.hours != null }
+                    next.state == ElectricityState.ON -> strings.get(R.string.power_expected)
+                    else -> strings.get(if (next.isTomorrow) R.string.widget_outage_tomorrow else R.string.widget_outage)
+                }
+            )
+        }
+
+        private fun hoursText(hours: Pair<Int, Int>) = "${minuteText(hours.first)} – ${minuteText(hours.second)}"
+
+        private fun titleOf(state: ElectricityState) = when (state) {
+            ElectricityState.ON -> R.string.power_expected
+            ElectricityState.OFF -> R.string.outage_now
+            ElectricityState.UNKNOWN -> R.string.widget_unknown
+        }
+
+        private fun colorOf(state: ElectricityState) = when (state) {
+            ElectricityState.ON -> R.color.widget_on
+            ElectricityState.OFF -> R.color.widget_off
+            ElectricityState.UNKNOWN -> R.color.widget_muted
+        }
+
+        private fun iconOf(state: ElectricityState) = when (state) {
+            ElectricityState.ON -> R.drawable.ic_widget_on
+            ElectricityState.OFF -> R.drawable.ic_widget_off
+            ElectricityState.UNKNOWN -> R.drawable.ic_widget_unknown
         }
 
         private fun noAddressViews(context: Context, strings: Strings, widgetId: Int, hasAddresses: Boolean): RemoteViews =
@@ -202,8 +267,12 @@ class ElectricityWidget : AppWidgetProvider() {
             val key = if (location.isLoe) "cache_home_time_${homeCacheId(location.groupId, location.address)}" else "cache_power_time"
             val millis = preferences.getLong(key, 0L).takeIf { it > 0L } ?: return null
             val time = Instant.ofEpochMilli(millis).atZone(KYIV_ZONE).toLocalDateTime()
-            val pattern = if (time.toLocalDate() == now.toLocalDate()) "HH:mm" else "dd.MM, HH:mm"
-            return strings.get(R.string.widget_updated, time.format(DateTimeFormatter.ofPattern(pattern)))
+            val clock = time.format(DateTimeFormatter.ofPattern("HH:mm"))
+            return when (time.toLocalDate()) {
+                now.toLocalDate() -> strings.get(R.string.widget_updated, clock)
+                now.toLocalDate().minusDays(1) -> strings.get(R.string.widget_updated_yesterday, clock)
+                else -> strings.get(R.string.widget_updated_on, time.format(DateTimeFormatter.ofPattern("dd.MM")), clock)
+            }
         }
 
         /** Android 12+ takes the colour again when the phone changes between light and dark. */

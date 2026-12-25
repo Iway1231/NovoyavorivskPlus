@@ -16,11 +16,16 @@ internal sealed interface WidgetForecast {
     data object NoSchedule : WidgetForecast
 }
 
+/** One part of the day. Without hours only the state itself is known. */
+internal data class WidgetPeriod(val state: ElectricityState, val hours: Pair<Int, Int>?, val isTomorrow: Boolean = false)
+
 internal data class WidgetState(
     val state: ElectricityState,
     val forecast: WidgetForecast,
     /** When the text stops being true without any new data. */
-    val validUntil: LocalDateTime
+    val validUntil: LocalDateTime,
+    /** The period in progress and, when it is known, the one after it. */
+    val periods: List<WidgetPeriod> = listOf(WidgetPeriod(state, null))
 )
 
 private const val DAY_MINUTES = 24 * 60
@@ -59,14 +64,28 @@ internal fun widgetState(card: JsonObject?, now: LocalDateTime): WidgetState {
             WidgetForecast.OffUntil(current.second, isFinal = !incomplete && current.second < DAY_MINUTES)
         state == ElectricityState.OFF -> WidgetForecast.OffWithoutEnd
         next != null -> WidgetForecast.NextOutage(next.first, next.second)
-        state == ElectricityState.ON -> WidgetForecast.NoMoreToday
+        state == ElectricityState.ON && date == today -> WidgetForecast.NoMoreToday
         date == today.plusDays(1) && outages.isNotEmpty() ->
             outages.first().let { WidgetForecast.NextOutage(it.first, it.second, isTomorrow = true) }
         date == today && incomplete -> WidgetForecast.Incomplete
         else -> WidgetForecast.NoSchedule
     }
+    val nowHours = when {
+        state == ElectricityState.OFF -> current
+        state == ElectricityState.ON && date == today && current == null ->
+            (outages.lastOrNull { it.second <= minute }?.second ?: 0) to (next?.first ?: DAY_MINUTES)
+        else -> null
+    }
+    val following = when {
+        forecast is WidgetForecast.NextOutage ->
+            WidgetPeriod(ElectricityState.OFF, forecast.from to forecast.to, forecast.isTomorrow)
+        forecast is WidgetForecast.OffUntil && forecast.isFinal ->
+            WidgetPeriod(ElectricityState.ON, forecast.minute to (next?.first ?: DAY_MINUTES))
+        else -> null
+    }
     val change = listOfNotNull(current?.second, next?.first).minOrNull()
-    return WidgetState(state, forecast, change?.let { today.atStartOfDay().plusMinutes(it.toLong()) } ?: midnight)
+    return WidgetState(state, forecast, change?.let { today.atStartOfDay().plusMinutes(it.toLong()) } ?: midnight,
+        listOfNotNull(WidgetPeriod(state, nowHours), following))
 }
 
 internal fun minuteText(minute: Int): String = "%02d:%02d".format(minute / 60 % 24, minute % 60)
