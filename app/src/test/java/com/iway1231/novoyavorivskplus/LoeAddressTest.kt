@@ -62,6 +62,22 @@ class LoeAddressTest {
         }
     }
 
+    @Test fun quotedStreetReachesTheApiUnchanged() {
+        val server = MockWebServer()
+        server.start()
+        try {
+            val api = Retrofit.Builder().baseUrl(server.url("/"))
+                .addConverterFactory(GsonConverterFactory.create()).build().create(PowerApi::class.java)
+            server.enqueue(MockResponse().setBody("{}"))
+            runBlocking { api.getHomeFor("loe:unknown", loeAddressText("Вигадане", "\"Тестовий сад\"", "12-Ж")) }
+            val url = server.takeRequest().requestUrl!!
+            assertEquals("\"Тестовий сад\"", url.queryParameter("street"))
+            assertEquals("12-Ж", url.queryParameter("building"))
+        } finally {
+            server.shutdown()
+        }
+    }
+
     @Test fun addressesOfOneGroupHaveSeparateAnswers() {
         assertNotEquals(homeCacheId("loe:2.2", address), homeCacheId("loe:2.2", "Шкло, 1-го Травня, буд. 3"))
         assertEquals("naftogaz_2_1", homeCacheId("2.1", address))
