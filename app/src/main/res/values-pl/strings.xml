@@ -139,6 +139,14 @@
     <string name="schedule_published_title">Pojawił się nowy harmonogram</string>
     <string name="schedule_published_text">Opublikowano harmonogram wyłączeń: %1$s</string>
 
+    <!-- New version of the app -->
+    <string name="update_channel">Nowe wersje aplikacji</string>
+    <string name="update_available">Dostępna jest wersja %1$s</string>
+    <string name="update_notification_text">Dotknij, aby otworzyć stronę pobierania</string>
+    <string name="update_card_text">Plik do instalacji znajduje się na stronie pobierania. Zapisane adresy pozostaną.</string>
+    <string name="update_later">Nie teraz</string>
+    <string name="update_open">Pobierz</string>
+
     <!-- Monday first -->
     <string-array name="weekdays_short">
         <item>pon.</item>
