@@ -62,6 +62,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
@@ -161,8 +163,9 @@ private fun saveLocations(preferences: android.content.SharedPreferences, locati
     preferences.edit().putString("saved_locations", locations.joinToString("||") { "${it.groupId}::${it.address}::${it.nickname}" }).apply()
 }
 
-private fun scheduleSummary(section: JsonObject?, now: LocalDateTime = LocalDateTime.now()): String {
+private fun scheduleSummary(section: JsonObject?, now: LocalDateTime = LocalDateTime.now(KYIV_ZONE)): String {
     if (section == null) return ""
+    if (section.get("source_available")?.takeUnless { it.isJsonNull }?.asBoolean == false) return "Немає актуального графіка"
     val date = section.get("date")?.takeUnless { it.isJsonNull }?.asString?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         ?: return "Графік ще не опубліковано"
     val intervals = section.get("intervals")?.takeIf { it.isJsonArray }?.asJsonArray?.mapNotNull { element ->
@@ -207,9 +210,9 @@ private fun cachedJson(preferences: android.content.SharedPreferences, key: Stri
     runCatching { preferences.getString(key, null)?.let { JsonParser.parseString(it).asJsonObject } }.getOrNull()
 
 @Composable
-private fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit) {
+internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.iway1231.novoyavorivskplus.api.PowerApi = ApiClient.api, preferencesName: String = "settings", scheduleNotifications: Boolean = true) {
     val context = LocalContext.current
-    val preferences = remember { context.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE) }
+    val preferences = remember { context.getSharedPreferences(preferencesName, android.content.Context.MODE_PRIVATE) }
     var savedLocations by remember { mutableStateOf(loadSavedLocations(preferences)) }
     var selectedGroup by remember { mutableStateOf(savedLocations.firstOrNull()?.groupId ?: preferences.getString("naftogaz_group", "2.1") ?: "2.1") }
     var groups by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
@@ -235,6 +238,7 @@ private fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit) {
         val isLoe = group.startsWith("loe:")
         val apiGroup = group.removePrefix("loe:")
         val cacheId = (if (isLoe) "loe_" else "naftogaz_") + apiGroup.replace(".", "_")
+        home = null
         cachedJson(preferences, "cache_home_$cacheId")?.let { cachedHome ->
             val cachedTime = preferences.getLong("cache_home_time_$cacheId", 0L)
             cachedHome.getAsJsonArray("sections")?.firstOrNull {
@@ -252,21 +256,22 @@ private fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit) {
             home?.let { mergeWaterSection(it, cachedWater, selectedAddress) }
         }
         loadingHome = home == null
-        error = null
         val cachedHomeTime = preferences.getLong("cache_home_time_$cacheId", 0L)
         val cacheIsFresh = !forceRefresh && cachedHomeTime > 0L &&
             System.currentTimeMillis() - cachedHomeTime < CACHE_REFRESH_MS
         loadingHome = home == null
-        error = null
+        if (allowNetwork) error = null
         if (cacheIsFresh) {
             loadingHome = false
         } else if (allowNetwork) try {
-            val freshHome = ApiClient.api.getMobileHome(operator = if (isLoe) "loe" else "naftogaz", group = apiGroup)
+            val freshHome = ApiClient.withTransientRetry {
+                api.getMobileHome(operator = if (isLoe) "loe" else "naftogaz", group = apiGroup)
+            }
             val cachedWaterTime = preferences.getLong("cache_water_time", 0L)
             val waterCacheIsFresh = !forceRefresh && cachedWaterTime > 0L &&
                 System.currentTimeMillis() - cachedWaterTime < CACHE_REFRESH_MS
             if (!waterCacheIsFresh) {
-                runCatching { ApiClient.api.getWaterStatus() }.onSuccess { freshWater ->
+                runCatching { ApiClient.withTransientRetry { api.getWaterStatus() } }.onSuccess { freshWater ->
                     waterStatus = freshWater
                     preferences.edit().putString("cache_water", freshWater.toString())
                         .putLong("cache_water_time", System.currentTimeMillis()).apply()
@@ -283,14 +288,14 @@ private fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                 .putLong("cache_home_time_$cacheId", updatedAt)
                 .apply()
         } catch (e: Exception) {
-            if (home == null) error = e.message ?: "Не вдалося завантажити дані"
+            error = e.message ?: "Не вдалося завантажити дані"
         }
         val cachedPowerTime = preferences.getLong("cache_power_time", 0L)
         val powerCacheIsFresh = !forceRefresh && cachedPowerTime > 0L &&
             System.currentTimeMillis() - cachedPowerTime < CACHE_REFRESH_MS
         if (allowNetwork && !powerCacheIsFresh) {
             powerStatus = try {
-                val freshPower = ApiClient.api.getPowerStatus()
+                val freshPower = ApiClient.withTransientRetry { api.getPowerStatus() }
                 preferences.edit().putString("cache_power", freshPower.toString()).putLong("cache_power_time", System.currentTimeMillis()).apply()
                 freshPower
             } catch (_: Exception) {
@@ -302,7 +307,7 @@ private fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit) {
         }?.asJsonObject
         if (electricitySection != null) {
             val preparedSection = addressSpecificElectricity(electricitySection, powerStatus, selectedAddress, group)
-            OutageNotificationScheduler.schedule(context, preparedSection, selectedAddress)
+            if (scheduleNotifications) OutageNotificationScheduler.schedule(context, preparedSection, selectedAddress)
         }
         loadingHome = false
     }
@@ -316,7 +321,7 @@ private fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit) {
         runCatching { preferences.getString("cache_groups", null)?.let { JsonParser.parseString(it).asJsonArray.map { item -> item.asJsonObject } } }
             .getOrNull()?.let { groups = it }
         try {
-            groups = ApiClient.api.getNaftogazGroups()
+            groups = api.getNaftogazGroups()
             preferences.edit().putString("cache_groups", groups.joinToString(prefix = "[", postfix = "]") { it.toString() }).putLong("cache_groups_time", System.currentTimeMillis()).apply()
             if (!selectedGroup.startsWith("loe:") && groups.none { it.get("id")?.asString == selectedGroup } && groups.isNotEmpty()) {
                 selectedGroup = groups.first().get("id").asString
@@ -343,6 +348,8 @@ private fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit) {
             home = home,
             powerStatus = powerStatus,
             loading = loadingHome,
+            error = error,
+            onRetry = { scope.launch { loadHome(location.groupId, forceRefresh = true) } },
             darkTheme = darkTheme,
             cacheUpdatedAt = detailLocation?.let { item ->
                 val cacheId = (if (item.groupId.startsWith("loe:")) "loe_" else "naftogaz_") + item.groupId.removePrefix("loe:").replace(".", "_")
@@ -385,7 +392,7 @@ private fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                 Box(Modifier.size(56.dp).clickable { addressDialogOpen = true }, contentAlignment = Alignment.Center) {
                     Text("+", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface)
                 }
-                Box(Modifier.size(56.dp).clickable { menuOpen = true }, contentAlignment = Alignment.Center) {
+                Box(Modifier.size(56.dp).semantics { contentDescription = "Меню" }.clickable { menuOpen = true }, contentAlignment = Alignment.Center) {
                     Text("☰", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
                 }
             }
@@ -413,7 +420,7 @@ private fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit) {
                             selectedAddress = location.address
                             showDetails = true
                             detailLocation = location
-                            scope.launch { loadHome(location.groupId, allowNetwork = false) }
+                            scope.launch { loadHome(location.groupId) }
                         }.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(if (location.address == selectedAddress) "●" else "○", color = MaterialTheme.colorScheme.primary)
                             Spacer(Modifier.padding(horizontal = 5.dp))
@@ -458,85 +465,50 @@ private fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit) {
             }
         }
         if (showDetails && savedLocations.isNotEmpty()) {
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(20.dp)) {
-            Column(Modifier.fillMaxWidth().padding(18.dp)) {
-                Text("МОЯ АДРЕСА", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    selectedAddress.ifBlank { "Адресу ще не вибрано" },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(Modifier.height(10.dp))
-                Button(onClick = { addressDialogOpen = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (selectedAddress.isBlank()) "Обрати адресу" else "Змінити адресу")
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.fillMaxWidth().padding(18.dp)) {
+                    Text("МОЯ АДРЕСА", style = MaterialTheme.typography.labelMedium)
+                    Spacer(Modifier.height(8.dp))
+                    Text(selectedAddress, style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(10.dp))
+                    Button(onClick = { addressDialogOpen = true }, modifier = Modifier.fillMaxWidth()) { Text("Змінити адресу") }
                 }
             }
-        }
-
-        }
-        if (showDetails && savedLocations.isNotEmpty()) {
-        Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(20.dp)) {
-            Column(Modifier.fillMaxWidth().padding(18.dp)) {
-                Column(Modifier.fillMaxWidth().clickable { expanded = !expanded }) {
-                    Text("ГРУПА ВІДКЛЮЧЕНЬ", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(8.dp))
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Група ${displayGroup(selectedGroup)}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                        Text(if (expanded) "▲" else "⌄", color = MaterialTheme.colorScheme.primary)
+            Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.fillMaxWidth().padding(18.dp)) {
+                    Column(Modifier.fillMaxWidth().clickable { expanded = !expanded }) {
+                        Text("ГРУПА ВІДКЛЮЧЕНЬ", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(8.dp))
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("Група ${displayGroup(selectedGroup)}", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text(if (expanded) "▲" else "⌄", color = MaterialTheme.colorScheme.primary)
+                        }
                     }
-                }
-                if (expanded) {
-                    Spacer(Modifier.height(12.dp))
-                    if (loadingGroups) CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
-                    else groups.chunked(3).forEach { row ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            row.forEach { item ->
-                                val id = item.get("id")?.asString ?: return@forEach
-                                Button(
-                                    onClick = {
+                    if (expanded) {
+                        Spacer(Modifier.height(12.dp))
+                        if (loadingGroups) CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally))
+                        else groups.chunked(3).forEach { row ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                row.forEach { item ->
+                                    val id = item.get("id")?.asString ?: return@forEach
+                                    Button(onClick = {
                                         selectedGroup = id
                                         preferences.edit().putString("naftogaz_group", id).apply()
                                         expanded = false
                                         scope.launch { loadHome(id) }
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                    colors = ButtonDefaults.buttonColors(containerColor = if (id == selectedGroup) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, contentColor = if (id == selectedGroup) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface),
-                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 0.dp)
-                                ) { Text(id) }
+                                    }, modifier = Modifier.weight(1f),
+                                        colors = ButtonDefaults.buttonColors(containerColor = if (id == selectedGroup) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant, contentColor = if (id == selectedGroup) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface),
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                                    ) { Text(id) }
+                                }
+                                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                             }
-                            repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }
             }
         }
-
-        Text("Стан послуг", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-        if (loadingHome && home == null) {
-            Box(Modifier.fillMaxWidth().padding(36.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        }
-        val sections = home?.getAsJsonArray("sections")
-        sections?.forEach { element ->
-            val sourceSection = element.asJsonObject
-            val section = if (sourceSection.get("id")?.asString == "electricity" && selectedAddress.isNotBlank()) {
-                addressSpecificElectricity(sourceSection, powerStatus, selectedAddress, selectedGroup)
-            } else {
-                sourceSection
-            }
-            ServiceCard(section, darkTheme)
-        }
-        if (error != null) {
-            Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF1F0)), shape = RoundedCornerShape(16.dp)) {
-                Column(Modifier.padding(16.dp)) {
-                    Text(error ?: "", color = Color(0xFF9F3028), style = MaterialTheme.typography.bodyMedium)
-                    Spacer(Modifier.height(8.dp))
-                    Text("Спробувати ще раз", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.clickable { scope.launch { loadHome(selectedGroup, forceRefresh = true) } })
-                }
-            }
-        }
+        error?.let { message -> LoadErrorCard(message) { scope.launch { loadHome(selectedGroup, forceRefresh = true) } } }
         if (loadingHome && home != null) Text("Оновлюємо дані…", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
         }
     }
@@ -608,7 +580,6 @@ private fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit) {
             }
         )
     }
-}
 }
 @Composable
 private fun LoeAddressDialog(
@@ -749,7 +720,7 @@ private fun MenuScreen(
 }
 @Composable
 private fun BackArrowButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Box(modifier = modifier.size(28.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+    Box(modifier = modifier.size(48.dp).semantics { contentDescription = "Назад" }.clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         val arrowColor = MaterialTheme.colorScheme.onSurface
         Canvas(Modifier.size(22.dp)) {
             val stroke = 2.dp.toPx()
@@ -916,11 +887,25 @@ private fun AboutScreen(onBack: () -> Unit) {
     }
 }
 @Composable
+private fun LoadErrorCard(message: String, onRetry: () -> Unit) {
+    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF1F0)), shape = RoundedCornerShape(16.dp)) {
+        Column(Modifier.padding(16.dp)) {
+            Text(message, color = Color(0xFF9F3028), style = MaterialTheme.typography.bodyMedium)
+            Spacer(Modifier.height(8.dp))
+            Text("Спробувати ще раз", color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clickable(onClick = onRetry))
+        }
+    }
+}
+
+@Composable
 private fun LocationDetailsScreen(
     location: SavedLocation,
     home: JsonObject?,
     powerStatus: JsonObject?,
     loading: Boolean,
+    error: String?,
+    onRetry: () -> Unit,
     darkTheme: Boolean,
         cacheUpdatedAt: Long?,
     onBack: () -> Unit
@@ -954,6 +939,7 @@ private fun LocationDetailsScreen(
             } else source
             ServiceCard(section, darkTheme)
         }
+        error?.let { message -> LoadErrorCard(message, onRetry) }
     }
         BackArrowButton(onBack, Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 12.dp, top = 8.dp))
     }
@@ -1171,7 +1157,7 @@ internal fun normalizeAddress(value: String): String = value
     .trim()
 
 @Composable
-private fun ServiceCard(section: JsonObject, darkTheme: Boolean) {
+internal fun ServiceCard(section: JsonObject, darkTheme: Boolean, today: LocalDate = LocalDate.now(KYIV_ZONE)) {
     val id = section.get("id")?.asString.orEmpty()
     val label = section.get("label")?.asString ?: "Послуга"
     val title = section.get("title")?.asString ?: "Немає даних"
@@ -1230,7 +1216,7 @@ private fun ServiceCard(section: JsonObject, darkTheme: Boolean) {
             }
             if (id == "electricity") {
                 Spacer(Modifier.height(14.dp))
-                WeeklySchedule(section, section.get("_cache_updated_at")?.takeUnless { it.isJsonNull }?.asLong)
+                WeeklySchedule(section, today, section.get("_cache_updated_at")?.takeUnless { it.isJsonNull }?.asLong)
             }
         }
     }
@@ -1243,12 +1229,12 @@ private data class SchedulePeriod(
 )
 
 @Composable
-private fun WeeklySchedule(section: JsonObject, updatedAt: Long? = null) {
+private fun WeeklySchedule(section: JsonObject, today: LocalDate, updatedAt: Long? = null) {
     val dateValue = section.get("date")?.takeUnless { it.isJsonNull }?.asString
     val scheduleDate = remember(dateValue) {
         dateValue?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
     }
-    val anchorDate = scheduleDate ?: LocalDate.now()
+    val anchorDate = initialScheduleDay(scheduleDate, today)
     var selectedDate by remember(anchorDate) { mutableStateOf(anchorDate) }
     val weekStart = anchorDate.minusDays((anchorDate.dayOfWeek.value - 1).toLong())
     val weekDays = (0L..6L).map { weekStart.plusDays(it) }
@@ -1278,9 +1264,14 @@ private fun WeeklySchedule(section: JsonObject, updatedAt: Long? = null) {
     }
 
 
+    if (section.get("source_available")?.takeUnless { it.isJsonNull }?.asBoolean == false) {
+        Text("Немає актуального графіка", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        return
+    }
+
     if (scheduleDate == null || selectedDate != scheduleDate) {
         Text(
-            if (scheduleDate == null) "Для цієї адреси відключень не знайдено"
+            if (scheduleDate == null) "Немає актуального графіка"
             else "Графік на цей день ще не опубліковано",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1300,8 +1291,12 @@ private fun WeeklySchedule(section: JsonObject, updatedAt: Long? = null) {
     }.orEmpty().sortedBy { it.startMinutes }
 
     if (outages.isEmpty()) {
-        val isUnknown = section.get("status")?.takeUnless { it.isJsonNull }?.asString == "UNKNOWN"
-        Text(if (isUnknown) "Графік для цієї адреси невідомий" else "На цей день відключень не заплановано", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        val message = when {
+            section.get("status")?.takeUnless { it.isJsonNull }?.asString == "UNKNOWN" -> "Графік для цієї адреси невідомий"
+            intervals == null || intervals.size() > 0 -> "Немає актуального графіка"
+            else -> "На цей день відключень не заплановано"
+        }
+        Text(message, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         return
     }
 
