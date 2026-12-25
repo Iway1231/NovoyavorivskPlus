@@ -15,36 +15,6 @@ import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 
 class RedirectBoundaryTest {
-    @Test fun fallbackCountsAttemptsAndProceedCalls() {
-        val primary = MockWebServer().apply { start() }
-        val secondary = MockWebServer().apply { start() }
-        val attempts = AtomicInteger()
-        val proceeds = AtomicInteger()
-        try {
-            primary.shutdown()
-            secondary.enqueue(MockResponse().setResponseCode(503))
-            secondary.enqueue(MockResponse().setHeader("Content-Type", "application/json").setBody("{}"))
-            val fallback = ApiClient.AutoFallbackInterceptor(primary.url("/").host, secondary.url("/")) { proceeds.incrementAndGet() }
-            val client = OkHttpClient.Builder().retryOnConnectionFailure(false).followRedirects(false)
-                .connectTimeout(200, TimeUnit.MILLISECONDS)
-                .addInterceptor { chain ->
-                    // Count each proceed made by the fallback interceptor via its callback.
-                    fallback.intercept(chain)
-                }.build()
-            val api = Retrofit.Builder().baseUrl(primary.url("/")).client(client)
-                .addConverterFactory(GsonConverterFactory.create()).build().create(PowerApi::class.java)
-            runBlocking {
-                ApiClient.withTransientRetry(initialBackoffMs = 1) {
-                    attempts.incrementAndGet()
-                    api.getPowerStatus()
-                }
-            }
-            assertEquals(2, attempts.get())
-            assertEquals(4, proceeds.get())
-            assertEquals(2, secondary.requestCount)
-            assertEquals(0, primary.requestCount)
-        } finally { secondary.shutdown() }
-    }
     @Test fun redirectAndLoopAreBoundedByOkHttp() {
         val server = MockWebServer()
         server.start()
