@@ -74,4 +74,27 @@ class ElectricityWidgetTest {
         assertEquals(ElectricityState.OFF, state.state)
         assertEquals("Час увімкнення невідомий", text(state))
     }
+
+    private fun large(status: JsonObject?, at: LocalDateTime = now) =
+        ElectricityWidget.largeTexts(ukrainian, widget(status, at)).let { listOf(it.now, it.nowText, it.next, it.nextText) }
+
+    @Test fun largeWidgetShowsTheHoursNowAndNext() {
+        val status = schedule("""{"status":"ON","outages":["10:30-16:00","21:30-23:00"]}""")
+        val on = "Світло має бути"
+        assertEquals(listOf("10:30 – 16:00", "Зараз є відключення", "16:00 – 21:30", on), large(status))
+        assertEquals(listOf("16:00 – 21:30", on, "21:30 – 23:00", "Відключення"), large(status, now.withHour(16)))
+        assertEquals(listOf("00:00 – 10:30", on, "10:30 – 16:00", "Відключення"), large(status, now.withHour(9)))
+        assertEquals(listOf("23:00 – 00:00", on, null, "До кінця доби без відключень"), large(status, now.withHour(23)))
+    }
+
+    @Test fun largeWidgetDoesNotInventHours() {
+        val unknown = "Стан невідомий"
+        assertEquals(listOf(unknown, "Немає актуального графіка", null, null), large(null))
+        assertEquals(listOf("14:00 – 17:00", "Зараз є відключення", null, "Щонайменше до 17:00"),
+            large(schedule("""{"status":"OFF","incomplete":true,"outages":["14:00-17:00","20:00-21:00"]}""")))
+        assertEquals(listOf(unknown, "Немає даних на зараз", "18:00 – 20:00", "Відключення"),
+            large(schedule("""{"status":"OFF","incomplete":true,"outages":["18:00-20:00"]}""")))
+        assertEquals(listOf(unknown, "Немає даних на зараз", "08:00 – 12:00", "Відключення завтра"),
+            large(schedule("""{"status":"ON","outages":["08:00-12:00"]}""", date = "2026-12-26")))
+    }
 }

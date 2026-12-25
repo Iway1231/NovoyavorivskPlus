@@ -71,6 +71,10 @@ class AppLanguageTest {
             waterSectionFromStatus(english, outage, address, noon)!!.texts())
         assertEquals("Tymczasowa przerwa w dostawie wody",
             waterSectionFromStatus(polish, outage, address, noon.plusDays(1))!!.get("title").asString)
+        assertEquals(listOf("Water should be on", "The outage notice is for other addresses: Зелена, 3"),
+            waterSectionFromStatus(english, outage, "Шкло", noon)!!.texts())
+        assertEquals(listOf("Woda powinna być", "Komunikat o przerwie dotyczy innych adresów: Зелена, 3"),
+            waterSectionFromStatus(polish, outage, "Шкло", noon)!!.texts())
         val quiet = json("""{"type":"WATER_STATUS","has_outage":false,"message":"Актуальних повідомлень про відключення води немає"}""")
         assertEquals("There are no current water outage notices", waterSectionFromStatus(english, quiet, address, noon)!!.get("subtitle").asString)
         assertEquals("Нове повідомлення", english.apiText("Нове повідомлення"))

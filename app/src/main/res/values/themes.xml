@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
-    <style name="Theme.Новояворівськ" parent="android:Theme.Material.Light.NoActionBar" />
+    <style name="Theme.Новояворівськ" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+    </style>
 
     <!-- Only a dialog over the home screen -->
     <style name="Theme.WidgetSettings" parent="android:Theme.DeviceDefault.Light">

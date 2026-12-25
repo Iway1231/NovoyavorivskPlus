@@ -16,10 +16,15 @@
     <string name="add_address">Dodaj adres</string>
     <string name="my_address">MÓJ ADRES</string>
     <string name="change_address">Zmień adres</string>
+    <string name="rename_address">Zmień nazwę adresu</string>
+    <string name="delete_address">Usuń adres</string>
     <string name="outage_group">GRUPA WYŁĄCZEŃ</string>
     <string name="updating_data">Aktualizujemy dane…</string>
     <string name="address_name">Nazwa adresu</string>
     <string name="address_name_hint">Na przykład: Działka lub Mój dom</string>
+    <string name="address_added">Dodano adres</string>
+    <string name="address_name_optional">Nazwa (opcjonalnie)</string>
+    <string name="skip">Pomiń</string>
     <string name="retry">Spróbuj ponownie</string>
     <string name="error_offline">Wygląda na to, że nie ma internetu. Sprawdź Wi-Fi lub dane komórkowe.</string>
     <string name="error_timeout">Serwer długo nie odpowiada. Internet może być wolny.</string>
@@ -125,6 +130,7 @@
     <string name="water_waiting">Oczekiwanie na nowe dane z wodociągów</string>
     <string name="water_planned">Zaplanowano przerwę</string>
     <string name="water_planned_on">Zaplanowano przerwę na %1$s</string>
+    <string name="water_elsewhere">Komunikat o przerwie dotyczy innych adresów: %1$s</string>
     <string name="water_time">Godziny: %1$s–%2$s</string>
     <string name="water_until">Do %1$s</string>
     <string name="water_from">Od %1$s, czas przywrócenia nieznany</string>
@@ -166,13 +172,17 @@
     <string name="widget_no_more_today">Dziś już bez wyłączeń</string>
     <string name="widget_incomplete">Harmonogram odczytany częściowo</string>
     <string name="widget_no_schedule">Brak aktualnego harmonogramu</string>
-    <string name="widget_updated">Aktualizacja: %1$s</string>
+    <string name="widget_updated">Aktualizacja o %1$s</string>
+    <string name="widget_updated_yesterday">Aktualizacja wczoraj o %1$s</string>
+    <string name="widget_updated_on">Aktualizacja %1$s o %2$s</string>
+    <string name="widget_outage">Wyłączenie</string>
+    <string name="widget_outage_tomorrow">Wyłączenie jutro</string>
+    <string name="widget_no_state_now">Brak danych na teraz</string>
     <string name="widget_no_address">Brak adresu</string>
     <string name="widget_add_address">Dodaj go w aplikacji</string>
     <string name="widget_choose_address">Dotknij, aby wybrać</string>
     <string name="widget_settings_title">Adres dla widżetu</string>
-    <string name="widget_preview_name">Dom</string>
-    <string name="widget_preview_detail">Wyłączenie 17:00–19:30</string>
+    <string name="widget_preview_name">Przykład: Dom</string>
 
     <!-- Monday first -->
     <string-array name="weekdays_short">

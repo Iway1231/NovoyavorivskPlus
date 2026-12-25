@@ -16,10 +16,15 @@
     <string name="add_address">Add address</string>
     <string name="my_address">MY ADDRESS</string>
     <string name="change_address">Change address</string>
+    <string name="rename_address">Rename address</string>
+    <string name="delete_address">Delete address</string>
     <string name="outage_group">OUTAGE GROUP</string>
     <string name="updating_data">Updating data…</string>
     <string name="address_name">Address name</string>
     <string name="address_name_hint">For example: Cottage or My home</string>
+    <string name="address_added">Address added</string>
+    <string name="address_name_optional">Name (optional)</string>
+    <string name="skip">Skip</string>
     <string name="retry">Try again</string>
     <string name="error_offline">You seem to be offline. Check Wi-Fi or mobile data.</string>
     <string name="error_timeout">The server is taking too long to answer. Your internet may be slow.</string>
@@ -125,6 +130,7 @@
     <string name="water_waiting">Waiting for new data from the water utility</string>
     <string name="water_planned">Outage planned</string>
     <string name="water_planned_on">Outage planned for %1$s</string>
+    <string name="water_elsewhere">The outage notice is for other addresses: %1$s</string>
     <string name="water_time">Time: %1$s–%2$s</string>
     <string name="water_until">Until %1$s</string>
     <string name="water_from">From %1$s, end time unknown</string>
@@ -166,13 +172,17 @@
     <string name="widget_no_more_today">No more outages today</string>
     <string name="widget_incomplete">Schedule only partly read</string>
     <string name="widget_no_schedule">No current schedule</string>
-    <string name="widget_updated">Updated: %1$s</string>
+    <string name="widget_updated">Updated at %1$s</string>
+    <string name="widget_updated_yesterday">Updated yesterday at %1$s</string>
+    <string name="widget_updated_on">Updated %1$s at %2$s</string>
+    <string name="widget_outage">Outage</string>
+    <string name="widget_outage_tomorrow">Outage tomorrow</string>
+    <string name="widget_no_state_now">No data for now</string>
     <string name="widget_no_address">No address</string>
     <string name="widget_add_address">Add one in the app</string>
     <string name="widget_choose_address">Tap to choose</string>
     <string name="widget_settings_title">Address for the widget</string>
-    <string name="widget_preview_name">Home</string>
-    <string name="widget_preview_detail">Outage 17:00–19:30</string>
+    <string name="widget_preview_name">Example: Home</string>
 
     <!-- Monday first -->
     <string-array name="weekdays_short">

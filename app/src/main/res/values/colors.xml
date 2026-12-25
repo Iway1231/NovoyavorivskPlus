@@ -8,10 +8,13 @@
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>
 
+    <!-- The first screen while the app starts; dark is the default theme of the app -->
+    <color name="window_background">#FF090909</color>
+
     <!-- Widget: the colours of the app theme -->
     <color name="widget_background">#FFFFFFFF</color>
     <color name="widget_text">#FF14243A</color>
     <color name="widget_muted">#FF5C6A7D</color>
-    <color name="widget_on">#FF1B7F3B</color>
-    <color name="widget_off">#FFC62828</color>
+    <color name="widget_on">#FFB85C00</color>
+    <color name="widget_off">#FF14243A</color>
 </resources>
