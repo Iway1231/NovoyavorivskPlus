@@ -47,6 +47,8 @@
     <string name="street_or_address">Вулиця або адреса</string>
     <string name="address_not_found">Адресу не знайдено</string>
     <string name="street_choose_building">%1$s · оберіть будинок</string>
+    <string name="choose_group">Оберіть групу</string>
+    <string name="address_in_several_groups">%1$s є в кількох групах оператора. Оберіть групу своєї адреси.</string>
     <string name="choose_address_again">Оберіть адресу ще раз</string>
     <string name="building_number">буд. %1$s</string>
 

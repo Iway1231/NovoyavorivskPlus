@@ -267,9 +267,16 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
     val lifecycleOwner = LocalLifecycleOwner.current
     var newVersion by remember { mutableStateOf(AppUpdate.versionToOffer(context, preferences)) }
 
-    suspend fun loadHome(group: String, address: String = selectedAddress, forceRefresh: Boolean = false, allowNetwork: Boolean = true) {
+    /**
+     * Loads an address and returns the failure, if any. The user can open another address
+     * while the answer is on its way, so only the address on the screen changes the screen.
+     */
+    suspend fun loadHome(group: String, address: String = selectedAddress, forceRefresh: Boolean = false, allowNetwork: Boolean = true): LoadError? {
         val cacheId = homeCacheId(group, address)
-        home = null
+        fun isShown() = selectedGroup == group && selectedAddress == address
+        val onServerRestart = { if (isShown()) serverRestarting = true }
+        var known: JsonObject? = null
+        var failure: LoadError? = null
         cachedJson(preferences, "cache_home_$cacheId")?.let { cachedHome ->
             val cachedTime = preferences.getLong("cache_home_time_$cacheId", 0L)
             cachedHome.getAsJsonArray("sections")?.firstOrNull {
@@ -279,23 +286,25 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                     section.addProperty("_cache_updated_at", cachedTime)
                 }
             }
-            home = cachedHome
+            known = cachedHome
         }
         cachedJson(preferences, "cache_power")?.let { powerStatus = it }
         cachedJson(preferences, "cache_water")?.let { cachedWater ->
             waterStatus = cachedWater
-            home?.let { mergeWaterSection(strings, it, cachedWater, address) }
+            known?.let { mergeWaterSection(strings, it, cachedWater, address) }
         }
-        loadingHome = home == null
+        if (isShown()) {
+            home = known
+            loadingHome = known == null
+            if (allowNetwork) error = null
+        }
         val cachedHomeTime = preferences.getLong("cache_home_time_$cacheId", 0L)
         val cacheIsFresh = !forceRefresh && cachedHomeTime > 0L &&
             System.currentTimeMillis() - cachedHomeTime < CACHE_REFRESH_MS
-        loadingHome = home == null
-        if (allowNetwork) error = null
         if (cacheIsFresh) {
-            loadingHome = false
+            if (isShown()) loadingHome = false
         } else if (allowNetwork) try {
-            val freshHome = ApiClient.withTransientRetry(onServerRestart = { serverRestarting = true }) {
+            val freshHome = ApiClient.withTransientRetry(onServerRestart = onServerRestart) {
                 api.getHomeFor(group, address)
             }
             val cachedWaterTime = preferences.getLong("cache_water_time", 0L)
@@ -311,34 +320,38 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
             mergeWaterSection(strings, freshHome, waterStatus, address)
             val updatedAt = System.currentTimeMillis()
             electricitySection(freshHome)?.let { section ->
-                if (group.startsWith(LOE_PREFIX)) keepKnownLoeSchedule(section, electricitySection(home))
+                if (group.startsWith(LOE_PREFIX)) keepKnownLoeSchedule(section, electricitySection(known))
                 section.addProperty("_cache_updated_at", updatedAt)
             }
-            home = freshHome
+            if (isShown()) home = freshHome
             preferences.edit().remove("cache_home_old_$cacheId")
                 .putString("cache_home_$cacheId", freshHome.toString())
                 .putLong("cache_home_time_$cacheId", updatedAt)
                 .apply()
         } catch (e: CancellationException) {
             // The app went to the background; that is not a failure to show.
-            loadingHome = false
-            serverRestarting = false
+            if (isShown()) {
+                loadingHome = false
+                serverRestarting = false
+            }
             throw e
         } catch (e: Exception) {
-            error = loadErrorOf(e)
+            failure = loadErrorOf(e)
         }
         val cachedPowerTime = preferences.getLong("cache_power_time", 0L)
         val powerCacheIsFresh = !forceRefresh && cachedPowerTime > 0L &&
             System.currentTimeMillis() - cachedPowerTime < CACHE_REFRESH_MS
         // The request above has just waited for the server, so there is no point in waiting again.
-        if (allowNetwork && !powerCacheIsFresh && error?.affectsAllRequests != true) {
+        if (allowNetwork && !powerCacheIsFresh && failure?.affectsAllRequests != true) {
             powerStatus = try {
-                val freshPower = ApiClient.withTransientRetry(onServerRestart = { serverRestarting = true }) { api.getPowerStatus() }
+                val freshPower = ApiClient.withTransientRetry(onServerRestart = onServerRestart) { api.getPowerStatus() }
                 preferences.edit().putString("cache_power", freshPower.toString()).putLong("cache_power_time", System.currentTimeMillis()).apply()
                 freshPower
             } catch (e: CancellationException) {
-                loadingHome = false
-                serverRestarting = false
+                if (isShown()) {
+                    loadingHome = false
+                    serverRestarting = false
+                }
                 throw e
             } catch (e: Exception) {
                 val powerError = loadErrorOf(e)
@@ -347,24 +360,34 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                     powerStatus ?: JsonObject()
                 } else {
                     // The general status says nothing about Lvivoblenergo addresses.
-                    if (error == null && !group.startsWith(LOE_PREFIX)) error = powerError
+                    if (failure == null && !group.startsWith(LOE_PREFIX)) failure = powerError
                     powerStatus
                 }
             }
+            if (failure?.affectsAllRequests != true) refreshTomorrowStatus(preferences, api)
         }
-        if (allowNetwork) serverRestarting = false
+        if (isShown()) {
+            if (allowNetwork) {
+                error = failure
+                serverRestarting = false
+            }
+            loadingHome = false
+        }
         if (scheduleNotifications) OutageNotificationScheduler.rescheduleAll(context, preferences)
         ElectricityWidget.updateAll(context)
-        loadingHome = false
+        return failure
     }
 
     suspend fun refreshAllGroups(forceRefresh: Boolean = false) {
-        val targets = (savedLocations.map { it.groupId to it.address } + (selectedGroup to selectedAddress))
+        val targets = (listOf(selectedGroup to selectedAddress) + savedLocations.map { it.groupId to it.address })
             .filter { it.first.isNotBlank() }.distinctBy { homeCacheId(it.first, it.second) }
         for ((group, address) in targets) {
-            loadHome(group, address, forceRefresh = forceRefresh)
-            // The next address would clear this error and wait for the same server again.
-            if (error?.affectsAllRequests == true) break
+            val failure = loadHome(group, address, forceRefresh = forceRefresh)
+            // The next address would wait for the same server again.
+            if (failure?.affectsAllRequests == true) {
+                error = failure
+                break
+            }
         }
         if (selectedGroup.isNotBlank()) loadHome(selectedGroup, allowNetwork = false)
     }
@@ -551,6 +574,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                                     selectedAddress = next?.address.orEmpty()
                                     selectedGroup = next?.groupId ?: selectedGroup
                                     showDetails = false
+                                    scope.launch { loadHome(selectedGroup) }
                                 }
                             }.padding(8.dp))
                         }
@@ -1140,21 +1164,10 @@ private fun LocationDetailsScreen(
 internal fun SavedLocation.displayName(strings: Strings): String =
     if (nickname == address) strings.displayAddress(address) else nickname
 
-private val buildingComparator = compareBy<String> { value ->
-    value.trim().takeWhile { it.isDigit() }.toIntOrNull() ?: Int.MAX_VALUE
-}.thenBy { it.trim().lowercase(Locale.ROOT) }
-
 private fun displayStreetName(value: String): String = value.replace(Regex("^І\\.\\s*Франка$", RegexOption.IGNORE_CASE), "Івана Франка")
 
 private val AddressChoice.streetLabel: String
     get() = displayStreetName(label.substringAfter(", ", label))
-
-private data class AddressChoice(
-    val groupId: String,
-    val label: String,
-    val buildings: List<String>,
-    val buildingGroups: Map<String, String> = emptyMap()
-)
 
 private val loeOtgCities = setOf(
     "Новояворівськ", "Шкло", "Прилбичі", "Стені", "Кам’янобрід", "Добростани",
@@ -1202,65 +1215,14 @@ private fun AddressSelectionDialog(
     var streetQuery by remember { mutableStateOf("") }
     var selectedPlace by remember { mutableStateOf<String?>(null) }
     var selectedChoice by remember { mutableStateOf<AddressChoice?>(null) }
+    // The groups to choose from and the address, when the operator lists it in several groups.
+    var unclearAddress by remember { mutableStateOf<Pair<List<String>, String>?>(null) }
+    fun select(groupIds: List<String>, address: String) {
+        if (groupIds.size > 1) unclearAddress = groupIds to address
+        else groupIds.firstOrNull()?.let { onAddressSelected(it, address) }
+    }
     val choices = remember(groups) {
-        groups.flatMap { group ->
-            val groupId = group.get("id")?.takeUnless { it.isJsonNull }?.asString ?: return@flatMap emptyList()
-            val addresses = group.getAsJsonArray("addresses")
-            if (addresses == null || addresses.size() == 0) {
-                // Some Naftogaz groups are published only by settlement and do
-                // not have street/building addresses. Keep those settlements in
-                // the picker so their group and schedule can still be shown.
-                val places = sequenceOf("settlements", "cities", "locations", "places")
-                    .flatMap { key ->
-                        val value = group.get(key)?.takeIf { it.isJsonArray }?.asJsonArray
-                        (value?.asSequence() ?: emptySequence()).mapNotNull { item ->
-                            when {
-                                item.isJsonPrimitive -> item.asString
-                                item.isJsonObject -> item.asJsonObject.get("name")?.takeUnless { it.isJsonNull }?.asString
-                                    ?: item.asJsonObject.get("city")?.takeUnless { it.isJsonNull }?.asString
-                                    ?: item.asJsonObject.get("settlement")?.takeUnless { it.isJsonNull }?.asString
-                                else -> null
-                            }
-                        }
-                    }.toList().ifEmpty {
-                        listOfNotNull(
-                            group.get("settlement")?.takeUnless { it.isJsonNull }?.asString,
-                            group.get("city")?.takeUnless { it.isJsonNull }?.asString
-                        )
-                    }.map { place -> AddressChoice(groupId = groupId, label = place.trim(), buildings = emptyList()) }
-                places
-            } else addresses.mapNotNull { element ->
-                if (!element.isJsonObject) return@mapNotNull null
-                val address = element.asJsonObject
-                val rawName = address.get("name")?.takeUnless { it.isJsonNull }?.asString.orEmpty()
-                if (rawName.isBlank()) return@mapNotNull null
-                val type = address.get("type")?.takeUnless { it.isJsonNull }?.asString.orEmpty()
-                val isSettlement = type.equals("settlement", ignoreCase = true)
-                val place = if (isSettlement) rawName else address.get("city")?.takeUnless { it.isJsonNull }?.asString
-                    ?: address.get("settlement")?.takeUnless { it.isJsonNull }?.asString
-                    ?: "Новояворівськ"
-                val name = if (isSettlement) "" else rawName
-                val buildings = address.get("buildings")?.takeUnless { it.isJsonNull }
-                    ?.takeIf { it.isJsonArray }?.asJsonArray
-                    ?.mapNotNull { it.takeUnless { value -> value.isJsonNull }?.asString }.orEmpty()
-                AddressChoice(
-                    groupId = groupId,
-                    label = listOf(place, name).distinct().joinToString(", "),
-                    buildings = buildings,
-                    buildingGroups = buildings.associateWith { groupId }
-                )
-            }
-        }.groupBy { it.label }
-            .map { (_, sameAddress) ->
-                val first = sameAddress.first()
-                AddressChoice(
-                    groupId = first.groupId,
-                    label = first.label,
-                    buildings = sameAddress.flatMap { it.buildings }.distinct().sortedWith(buildingComparator),
-                    buildingGroups = sameAddress.flatMap { it.buildingGroups.entries }.associate { it.key to it.value }
-                )
-            }
-            .sortedBy { it.label.lowercase() }
+        addressChoices(groups)
     }
     val places = choices.map { it.label.substringBefore(", ").trim() }.distinct().sorted()
     val currentPlace = selectedPlace
@@ -1273,7 +1235,7 @@ private fun AddressSelectionDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
-            Text(when (step) {
+            Text(if (unclearAddress != null) stringResource(R.string.choose_group) else when (step) {
                 0 -> stringResource(R.string.choose_settlement)
                 1 -> stringResource(R.string.choose_street_or_settlement)
                 else -> stringResource(R.string.choose_building)
@@ -1281,7 +1243,17 @@ private fun AddressSelectionDialog(
         },
         text = {
             Column {
-                when (step) {
+                val unclear = unclearAddress
+                if (unclear != null) {
+                    val (groupIds, address) = unclear
+                    Text(stringResource(R.string.address_in_several_groups, address), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.height(10.dp))
+                    groupIds.forEach { groupId ->
+                        Button(onClick = { onAddressSelected(groupId, address) }, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                            Text(stringResource(R.string.group_title, groupId))
+                        }
+                    }
+                } else when (step) {
                     0 -> {
                         Button(onClick = onLoeRequest, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.add_loe_address)) }
                         Spacer(Modifier.height(8.dp))
@@ -1300,7 +1272,7 @@ private fun AddressSelectionDialog(
                                         choice.buildings.isEmpty() && choice.label.trim() == place.trim()
                                     }
                                     if (placeOnlyGroups.isNotEmpty() && placeOnlyGroups.size == placeChoices.size) {
-                                        onAddressSelected(placeOnlyGroups.first().groupId, place)
+                                        select(placeOnlyGroups.flatMap { it.groupIds }.distinct(), place)
                                     } else {
                                         selectedPlace = place
                                         step = 1
@@ -1317,10 +1289,10 @@ private fun AddressSelectionDialog(
                         Spacer(Modifier.height(8.dp))
                         if (filteredStreets.isEmpty()) Text(stringResource(R.string.address_not_found), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         else LazyColumn(modifier = Modifier.height(340.dp)) {
-                            items(filteredStreets, key = { "${it.groupId}|${it.label}|${it.buildings.joinToString()}" }) { choice ->
+                            items(filteredStreets, key = { it.label }) { choice ->
                                 val street = choice.label.substringAfter(", ", choice.label)
                                 Button(onClick = {
-                                    if (choice.buildings.isEmpty()) onAddressSelected(choice.groupId, choice.streetLabel)
+                                    if (choice.buildings.isEmpty()) select(choice.groupIds, choice.streetLabel)
                                     else { selectedChoice = choice; step = 2 }
                                 }, modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
                                     val streetName = displayStreetName(street)
@@ -1337,7 +1309,7 @@ private fun AddressSelectionDialog(
                         else choice.buildings.chunked(3).forEach { row ->
                             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 row.forEach { building ->
-                                    Button(onClick = { onAddressSelected(choice.buildingGroups[building] ?: choice.groupId, "${choice.streetLabel}, буд. $building") }, modifier = Modifier.weight(1f)) { Text(building) }
+                                    Button(onClick = { select(choice.groupsOf(building), "${choice.streetLabel}, буд. $building") }, modifier = Modifier.weight(1f)) { Text(building) }
                                 }
                                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
                             }
@@ -1349,7 +1321,8 @@ private fun AddressSelectionDialog(
         },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
-                if (step > 0) Button(onClick = { step -= 1 }) { Text(stringResource(R.string.back)) }
+                if (unclearAddress != null) Button(onClick = { unclearAddress = null }) { Text(stringResource(R.string.back)) }
+                else if (step > 0) Button(onClick = { step -= 1 }) { Text(stringResource(R.string.back)) }
                 Button(onClick = onDismiss) { Text(stringResource(R.string.close)) }
             }
         }

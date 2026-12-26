@@ -69,6 +69,7 @@ class BackgroundRefreshReceiver : BroadcastReceiver() {
             val power = runCatching { ApiClient.api.getPowerStatus() }.getOrNull()
             if (power != null) preferences.edit().putString("cache_power", power.toString())
                 .putLong("cache_power_time", System.currentTimeMillis()).apply()
+            if (power != null || oldPower != null) refreshTomorrowStatus(preferences, ApiClient.api)
             val water = if (locations.isEmpty()) null else runCatching { ApiClient.api.getWaterStatus() }.getOrNull()
             if (water != null) preferences.edit().putString("cache_water", water.toString())
                 .putLong("cache_water_time", System.currentTimeMillis()).apply()

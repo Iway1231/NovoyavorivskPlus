@@ -111,28 +111,32 @@ internal data class OutageReminder(val start: LocalDateTime, val lead: Int, val 
 
 /**
  * Reminders of every outage that has not started yet, for all places given with
- * their electricity cards. Some may be past their trigger: Android can still be
+ * their electricity cards of today and tomorrow. Some may be past their trigger: Android can still be
  * holding such an alarm.
  */
-internal fun planReminders(cards: List<Pair<String, JsonObject>>, now: LocalDateTime): List<OutageReminder> =
-    cards.flatMap { (place, card) -> outageStarts(card).map { it to place } }
+internal fun planReminders(cards: List<Pair<String, List<JsonObject>>>, now: LocalDateTime): List<OutageReminder> =
+    cards.flatMap { (place, days) -> outageStarts(days).map { it to place } }
         .groupBy({ it.first }, { it.second })
         .flatMap { (start, places) -> REMINDER_LEADS.map { OutageReminder(start, it, places.distinct()) } }
         .filter { it.start.isAfter(now) }
 
 /** Hours that overlap or follow each other are one outage, so only its start counts. */
-private fun outageStarts(card: JsonObject): List<LocalDateTime> {
-    val date = card.scheduleDate() ?: return emptyList()
-    val hours = card.get("intervals")?.takeIf { it.isJsonArray }?.asJsonArray
-        ?.mapNotNull { if (it.isJsonObject) outageMinutes(it.asJsonObject) else null }
-        .orEmpty().sortedBy { it.first }
-    val starts = mutableListOf<Int>()
-    var end = -1
+private fun outageStarts(days: List<JsonObject>): List<LocalDateTime> {
+    val hours = days.flatMap { card ->
+        val midnight = card.scheduleDate()?.atStartOfDay() ?: return@flatMap emptyList()
+        card.get("intervals")?.takeIf { it.isJsonArray }?.asJsonArray
+            ?.mapNotNull { if (it.isJsonObject) outageMinutes(it.asJsonObject) else null }
+            .orEmpty()
+            // The operator writes the end of the day as 23:59, and the outage may go on after midnight.
+            .map { (from, to) -> midnight.plusMinutes(from.toLong()) to midnight.plusMinutes(if (to == 24 * 60 - 1) 24 * 60L else to.toLong()) }
+    }.sortedBy { it.first }
+    val starts = mutableListOf<LocalDateTime>()
+    var end: LocalDateTime? = null
     hours.forEach { (from, to) ->
-        if (from > end) starts += from
-        end = maxOf(end, to)
+        if (end?.let { from.isAfter(it) } != false) starts += from
+        end = maxOf(end ?: to, to)
     }
-    return starts.map { date.atStartOfDay().plusMinutes(it.toLong()) }
+    return starts
 }
 
 object OutageNotificationScheduler {
@@ -144,10 +148,14 @@ object OutageNotificationScheduler {
     @Synchronized
     fun rescheduleAll(context: Context, preferences: SharedPreferences) {
         val power = cachedJson(preferences, "cache_power")
+        val tomorrow = cachedJson(preferences, CACHE_TOMORROW)
         val now = LocalDateTime.now(KYIV_ZONE)
         val cards = loadSavedLocations(preferences).mapNotNull { location ->
             electricitySection(cachedJson(preferences, "cache_home_${homeCacheId(location.groupId, location.address)}"))
-                ?.let { location.nickname to addressSpecificElectricity(context.strings, it, power, location.address, location.groupId, now) }
+                ?.let { section ->
+                    val today = addressSpecificElectricity(context.strings, section, power, location.address, location.groupId, now)
+                    location.nickname to listOfNotNull(today, tomorrowElectricity(context.strings, section, tomorrow, today, location.address, location.groupId, now))
+                }
         }
         val reminders = planReminders(cards, now)
         val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager

@@ -89,6 +89,15 @@ internal fun waterSectionFromStatus(
     }
 }
 
+/** The time as "HH:mm", or with its date when the outage starts or ends on another day. */
+private fun wholeOutageTime(notice: JsonObject, key: String, day: LocalDate?, time: String): String {
+    val moment = notice.get(key)?.takeUnless { it.isJsonNull }?.asString
+        ?.let { runCatching { LocalDateTime.parse(it) }.getOrNull() } ?: return time
+    // Midnight ends the day before, which the notice writes as 23:59.
+    val date = if (key == "ends_at") moment.minusMinutes(1).toLocalDate() else moment.toLocalDate()
+    return if (date == day) time else moment.format(DateTimeFormatter.ofPattern("dd.MM HH:mm"))
+}
+
 /** The card for a notice that concerns the address. */
 private fun waterSectionFromNotice(strings: Strings, status: JsonObject, now: LocalDateTime): JsonObject {
     val locationValues = noticeLocations(status)
@@ -132,6 +141,9 @@ private fun waterSectionFromNotice(strings: Strings, status: JsonObject, now: Lo
                 if (locations.isNotBlank()) append(": ")
             }
             if (locations.isNotBlank()) append(locations)
+            // An outage over several days comes as a part for every day; tell its real start and end.
+            val from = if (from == null) null else wholeOutageTime(status, "starts_at", day, from)
+            val to = if (to == null) null else wholeOutageTime(status, "ends_at", day, to)
             val time = when {
                 from != null && to != null -> strings.get(R.string.water_time, from, to)
                 to != null -> strings.get(R.string.water_until, to)
