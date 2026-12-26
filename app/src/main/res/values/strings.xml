@@ -76,8 +76,12 @@
     <!-- About -->
     <string name="about_purpose">Ми створили цей застосунок як безкоштовного та зручного помічника під час відключень електроенергії.</string>
     <string name="about_accuracy">Планові відключення можуть відрізнятися від фактичних через складну ситуацію в енергосистемі України.</string>
-    <string name="about_coverage">Застосунок підтримує населені пункти Новояворівської територіальної громади. Графіки нам надають Нафтогаз Тепло та Львівобленерго.</string>
-    <string name="about_independence">Ми не пов’язані з жодним постачальником або виробником електроенергії.</string>
+    <string name="about_independence">Це неофіційний застосунок. Він не пов’язаний з постачальниками електроенергії, водоканалом, міською радою чи іншими органами влади й не представляє їх.</string>
+    <string name="about_coverage">Застосунок підтримує населені пункти Новояворівської територіальної громади. Графіки та повідомлення про відключення беремо з відкритих джерел:</string>
+    <string name="source_naftogaz">Нафтогаз Тепло: канал про електромережі</string>
+    <string name="source_loe">Львівобленерго: графік відключень</string>
+    <string name="source_water">Водоканал: повідомлення про воду</string>
+    <string name="privacy_policy">Політика приватності</string>
     <string name="about_slogan">🇺🇦 Разом переможемо!</string>
 
     <!-- Service card -->
@@ -147,6 +151,8 @@
     <string name="exact_reminders_title">Точні нагадування</string>
     <string name="exact_reminders_text">Зараз Android може показувати нагадування про відключення із затримкою. Щоб вони приходили вчасно, увімкніть для застосунку дозвіл «Будильники й нагадування» в налаштуваннях телефону.</string>
     <string name="open_settings">Відкрити налаштування</string>
+    <string name="background_work_title">Робота у фоні</string>
+    <string name="background_work_text">Android може затримувати нові графіки та попередження про аварії. Щоб вони приходили вчасно, відкрийте налаштування, виберіть «Усі застосунки», знайдіть «Новояворівськ+» і вимкніть для нього оптимізацію батареї.</string>
     <string name="reminder_test_address">Тестова адреса</string>
     <string name="new_schedules_channel">Нові графіки: %1$s</string>
     <string name="schedule_changed_title">Увага: графік змінився</string>

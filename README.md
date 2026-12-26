@@ -44,10 +44,10 @@ Android-застосунок для перегляду графіків план
 Для збірки debug APK:
 
 ```bash
-./gradlew assembleDebug
+./gradlew assembleGithubDebug
 ```
 
-APK буде створено у `app/build/outputs/apk/debug/app-debug.apk`.
+APK буде створено у `app/build/outputs/apk/github/debug/app-github-debug.apk`.
 
 ## API
 
@@ -60,6 +60,7 @@ APK буде створено у `app/build/outputs/apk/debug/app-debug.apk`.
 ## Документація
 
 - [Посібник користувача](docs/USER_GUIDE.md): встановлення, адреси, сповіщення, віджет, типові проблеми.
+- [Політика приватності](docs/PRIVACY.md).
 - [Технічна документація](docs/DOCUMENTATION.md): будова, кеш, фонове оновлення, сповіщення, збірка, випуск версій, тестування.
 - [Документація API](https://github.com/Iway1231/power-backend/blob/main/docs/README.md): запити, поля відповідей, робота сервера.
 

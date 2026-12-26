@@ -126,7 +126,6 @@ class MainActivity : ComponentActivity() {
         ) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
         }
-        requestBatteryOptimizationExemption()
         val savedDarkTheme = if (preferences.getBoolean("dark_theme_user_set", false)) {
             preferences.getBoolean("dark_theme", DEFAULT_DARK_THEME)
         } else DEFAULT_DARK_THEME
@@ -160,21 +159,6 @@ class MainActivity : ComponentActivity() {
         val style = if (darkTheme) SystemBarStyle.dark(transparent) else SystemBarStyle.light(transparent, transparent)
         enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
         window.setBackgroundDrawable(windowBackground(darkTheme).toArgb().toDrawable())
-    }
-
-    private fun requestBatteryOptimizationExemption() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return
-        val preferences = getSharedPreferences("settings", MODE_PRIVATE)
-        val powerManager = getSystemService(POWER_SERVICE) as PowerManager
-        if (powerManager.isIgnoringBatteryOptimizations(packageName) ||
-            preferences.getBoolean("battery_optimization_prompted", false)
-        ) return
-        preferences.edit().putBoolean("battery_optimization_prompted", true).apply()
-        runCatching {
-            startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                data = Uri.parse("package:$packageName")
-            })
-        }
     }
 }
 
@@ -232,7 +216,10 @@ private fun formatCountdown(strings: Strings, minutes: Int): String {
     }
 }
 
+// Versions up to 1.0.6 set it after the system question, so whoever answered that is not asked again.
+private const val PREF_BACKGROUND_WORK_ASKED = "battery_optimization_prompted"
 private const val CACHE_REFRESH_MS = 10 * 60 * 1000L
+private const val PRIVACY_POLICY_URL = "https://github.com/Iway1231/NovoyavorivskPlus/blob/main/docs/PRIVACY.md"
 private const val LINKEDIN_URL = "https://www.linkedin.com/in/ivan-demian-tuchapets-633083158/?isSelfProfile=true"
 
 @Composable
@@ -266,6 +253,13 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
     var now by remember { mutableStateOf(LocalDateTime.now(KYIV_ZONE)) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
+    var worksInBackground by remember { mutableStateOf(isBackgroundWorkAllowed(context)) }
+    var backgroundWorkAsked by remember { mutableStateOf(preferences.getBoolean(PREF_BACKGROUND_WORK_ASKED, false)) }
+    // It is allowed in the phone settings, so check again after coming back.
+    LifecycleResumeEffect(context) {
+        worksInBackground = isBackgroundWorkAllowed(context)
+        onPauseOrDispose { }
+    }
     var newVersion by remember { mutableStateOf(AppUpdate.versionToOffer(context, preferences)) }
 
     /**
@@ -529,9 +523,16 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
         newVersion?.let { version ->
             NewVersionCard(
                 version = version,
-                onOpen = { runCatching { context.startActivity(AppUpdate.releasePageIntent()) } },
+                onOpen = { runCatching { AppUpdate.releasePageIntent()?.let(context::startActivity) } },
                 onHide = { AppUpdate.hide(context, preferences, version); newVersion = null }
             )
+        }
+        if (scheduleNotifications && savedLocations.isNotEmpty() && !worksInBackground && !backgroundWorkAsked) {
+            fun onAnswer() {
+                preferences.edit().putBoolean(PREF_BACKGROUND_WORK_ASKED, true).apply()
+                backgroundWorkAsked = true
+            }
+            BackgroundWorkCard(onOpen = { onAnswer(); openBackgroundWorkSettings(context) }, onHide = { onAnswer() })
         }
         if (savedLocations.isNotEmpty()) {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(20.dp)) {
@@ -875,8 +876,20 @@ private fun MenuScreen(
         remindersAreExact = OutageNotificationScheduler.canBeExact(context)
         onPauseOrDispose { }
     }
+    var backgroundWorkDialogOpen by remember { mutableStateOf(false) }
+    var worksInBackground by remember { mutableStateOf(isBackgroundWorkAllowed(context)) }
+    LifecycleResumeEffect(context) {
+        worksInBackground = isBackgroundWorkAllowed(context)
+        onPauseOrDispose { }
+    }
+    if (backgroundWorkDialogOpen) {
+        PhoneSettingDialog(R.string.background_work_title, R.string.background_work_text, onDismiss = { backgroundWorkDialogOpen = false }, onOpenSettings = {
+            backgroundWorkDialogOpen = false
+            openBackgroundWorkSettings(context)
+        })
+    }
     if (exactRemindersDialogOpen) {
-        ExactRemindersDialog(onDismiss = { exactRemindersDialogOpen = false }, onOpenSettings = {
+        PhoneSettingDialog(R.string.exact_reminders_title, R.string.exact_reminders_text, onDismiss = { exactRemindersDialogOpen = false }, onOpenSettings = {
             exactRemindersDialogOpen = false
             openExactAlarmSettings(context)
         })
@@ -902,6 +915,9 @@ private fun MenuScreen(
             if (!remindersAreExact) {
                 MenuActionCard(MenuIconType.REMINDERS, stringResource(R.string.exact_reminders_title), MaterialTheme.colorScheme.primary, { exactRemindersDialogOpen = true })
             }
+            if (!worksInBackground) {
+                MenuActionCard(MenuIconType.BACKGROUND_WORK, stringResource(R.string.background_work_title), MaterialTheme.colorScheme.primary, { backgroundWorkDialogOpen = true })
+            }
             MenuActionCard(MenuIconType.TEST, stringResource(R.string.menu_test_notification), MaterialTheme.colorScheme.onSurfaceVariant, onTestNotification)
             MenuActionCard(MenuIconType.REFRESH, stringResource(R.string.menu_refresh), MaterialTheme.colorScheme.onSurfaceVariant, onRefresh)
             Spacer(Modifier.height(4.dp))
@@ -926,12 +942,20 @@ private fun openExactAlarmSettings(context: Context) {
     }
 }
 
+private fun isBackgroundWorkAllowed(context: Context): Boolean =
+    (context.getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(context.packageName)
+
+/** Opens the list of all apps: Google Play does not let this app ask for itself directly. */
+private fun openBackgroundWorkSettings(context: Context) {
+    runCatching { context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+}
+
 @Composable
-private fun ExactRemindersDialog(onDismiss: () -> Unit, onOpenSettings: () -> Unit) {
+private fun PhoneSettingDialog(title: Int, text: Int, onDismiss: () -> Unit, onOpenSettings: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.exact_reminders_title)) },
-        text = { Text(stringResource(R.string.exact_reminders_text)) },
+        title = { Text(stringResource(title)) },
+        text = { Text(stringResource(text)) },
         confirmButton = { Button(onClick = onOpenSettings) { Text(stringResource(R.string.open_settings)) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } }
     )
@@ -976,7 +1000,7 @@ private fun AppIcon(icon: Int, tint: Color, size: Dp, description: String? = nul
     Icon(painterResource(icon), contentDescription = description, tint = tint, modifier = modifier.size(size))
 }
 
-private enum class MenuIconType { SUPPORT, ABOUT, CONTACT, THEME, LANGUAGE, REMINDERS, TEST, REFRESH }
+private enum class MenuIconType { SUPPORT, ABOUT, CONTACT, THEME, LANGUAGE, REMINDERS, BACKGROUND_WORK, TEST, REFRESH }
 
 @Composable
 private fun MenuActionCard(
@@ -1031,6 +1055,7 @@ private fun MenuIcon(type: MenuIconType, color: Color, darkTheme: Boolean) {
         MenuIconType.THEME -> if (darkTheme) R.drawable.ic_moon else R.drawable.ic_sun
         MenuIconType.LANGUAGE -> R.drawable.ic_globe
         MenuIconType.REMINDERS -> R.drawable.ic_clock
+        MenuIconType.BACKGROUND_WORK -> R.drawable.ic_bolt
         MenuIconType.TEST -> R.drawable.ic_bell
         MenuIconType.REFRESH -> R.drawable.ic_refresh
     }
@@ -1073,9 +1098,15 @@ private fun AboutScreen(onBack: () -> Unit) {
             style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface
         )
         Spacer(Modifier.height(24.dp))
-        Text(stringResource(R.string.about_coverage), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
-        Spacer(Modifier.height(24.dp))
         Text(stringResource(R.string.about_independence), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        Spacer(Modifier.height(24.dp))
+        Text(stringResource(R.string.about_coverage), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
+        Spacer(Modifier.height(8.dp))
+        LinkText(stringResource(R.string.source_naftogaz), "https://t.me/s/nya_merezhi")
+        LinkText(stringResource(R.string.source_loe), "https://poweron.loe.lviv.ua/")
+        LinkText(stringResource(R.string.source_water), "https://t.me/s/vodocanal_nya")
+        Spacer(Modifier.height(16.dp))
+        LinkText(stringResource(R.string.privacy_policy), PRIVACY_POLICY_URL)
         Spacer(Modifier.height(28.dp))
         Text(stringResource(R.string.about_slogan), style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
         Spacer(Modifier.height(28.dp))
@@ -1084,15 +1115,39 @@ private fun AboutScreen(onBack: () -> Unit) {
 }
 
 @Composable
-internal fun NewVersionCard(version: String, onOpen: () -> Unit, onHide: () -> Unit) {
+private fun LinkText(text: String, url: String) {
+    val context = LocalContext.current
+    Text(
+        text,
+        style = MaterialTheme.typography.bodyLarge,
+        color = MaterialTheme.colorScheme.primary,
+        textDecoration = TextDecoration.Underline,
+        modifier = Modifier.fillMaxWidth()
+            .clickable { runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) } }
+            .padding(vertical = 12.dp)
+    )
+}
+
+@Composable
+internal fun NewVersionCard(version: String, onOpen: () -> Unit, onHide: () -> Unit) = OfferCard(
+    stringResource(R.string.update_available, version), stringResource(R.string.update_card_text), stringResource(R.string.update_open), onOpen, onHide
+)
+
+@Composable
+internal fun BackgroundWorkCard(onOpen: () -> Unit, onHide: () -> Unit) = OfferCard(
+    stringResource(R.string.background_work_title), stringResource(R.string.background_work_text), stringResource(R.string.open_settings), onOpen, onHide
+)
+
+@Composable
+private fun OfferCard(title: String, text: String, action: String, onOpen: () -> Unit, onHide: () -> Unit) {
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(20.dp)) {
         Column(Modifier.fillMaxWidth().padding(start = 18.dp, top = 18.dp, end = 18.dp, bottom = 8.dp)) {
-            Text(stringResource(R.string.update_available, version), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.height(4.dp))
-            Text(stringResource(R.string.update_card_text), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
                 TextButton(onClick = onHide) { Text(stringResource(R.string.update_later)) }
-                TextButton(onClick = onOpen) { Text(stringResource(R.string.update_open), fontWeight = FontWeight.Bold) }
+                TextButton(onClick = onOpen) { Text(action, fontWeight = FontWeight.Bold) }
             }
         }
     }

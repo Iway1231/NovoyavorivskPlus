@@ -21,6 +21,18 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // The same app with the same key; only the way to learn about new versions differs.
+    flavorDimensions += "store"
+    productFlavors {
+        create("github") {
+            dimension = "store"
+            isDefault = true
+        }
+        create("play") {
+            dimension = "store"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -39,6 +51,11 @@ android {
 
     kotlinOptions {
         jvmTarget = "11"
+    }
+
+    bundle {
+        // The language is chosen in the app, so every phone needs the texts of all languages.
+        language { enableSplit = false }
     }
 
     buildFeatures {
