@@ -17,3 +17,10 @@ internal fun currentKyivDate(clock: Clock = Clock.systemUTC()): String =
 /** The day to open the schedule on: a cached schedule of a past day must not hide today. */
 internal fun initialScheduleDay(scheduleDate: LocalDate?, today: LocalDate): LocalDate =
     scheduleDate?.takeUnless { it.isBefore(today) } ?: today
+
+/** The days to choose from: the week of [day], or the seven days up to [tomorrow] when its schedule is already in the next week. */
+internal fun scheduleDays(day: LocalDate, tomorrow: LocalDate?): List<LocalDate> {
+    val monday = day.minusDays((day.dayOfWeek.value - 1).toLong())
+    val first = tomorrow?.minusDays(6)?.takeIf { it.isAfter(monday) } ?: monday
+    return (0L..6L).map { first.plusDays(it) }
+}

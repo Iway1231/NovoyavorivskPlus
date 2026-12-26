@@ -153,7 +153,7 @@ internal fun addressSpecificElectricity(
 
 internal const val CACHE_TOMORROW = "cache_power_tomorrow"
 
-/** Saves tomorrow's schedule for the reminders. A failure keeps the saved one. */
+/** Saves tomorrow's schedule. A failure keeps the saved one. */
 internal suspend fun refreshTomorrowStatus(preferences: SharedPreferences, api: PowerApi) {
     val answer = try {
         api.getTomorrowPowerStatus()
@@ -183,6 +183,8 @@ internal fun tomorrowElectricity(
         val schedule = section.get("tomorrow")?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
         JsonObject().apply {
             schedule.get("date")?.let { add("date", it) }
+            // The API gives it only when it knows the hours of the group.
+            addProperty("has_schedule", true)
             add("intervals", JsonArray().apply { hoursToIntervals(schedule.array("outages")).forEach(::add) })
         }
     } else {
@@ -245,7 +247,7 @@ private fun loeElectricity(strings: Strings, section: JsonObject, result: JsonOb
         else -> ElectricityState.UNKNOWN
     }
     result.addProperty("status", state.name)
-    result.addProperty("has_schedule", isToday && coversGroup)
+    result.addProperty("has_schedule", section.scheduleDate() != null && coversGroup)
     when (state) {
         ElectricityState.OFF -> {
             result.addProperty("has_outage", true)
@@ -357,42 +359,3 @@ private fun hoursToIntervals(hours: List<JsonElement>): List<JsonObject> = hours
 private fun findAddressOutages(status: JsonObject, address: String, group: String): List<JsonObject> =
     status.array("intervals").filter { it.isJsonObject }.map { it.asJsonObject }
         .filter { placeMatch(it, address, group) == NoticeMatch.CERTAIN && !isExcepted(it, address, group) }
-
-internal enum class ScheduleChange { NONE, PUBLISHED, CHANGED, CANCELLED }
-
-/**
- * Outage hours of the schedule itself that are still ahead or in progress. An accident
- * is announced on its own, so its hours are not a new schedule.
- */
-internal fun remainingScheduleHours(card: JsonObject, now: LocalDateTime): List<Pair<Int, Int>> {
-    val date = card.scheduleDate() ?: return emptyList()
-    if (date.isBefore(now.toLocalDate())) return emptyList()
-    return card.array("intervals")
-        .mapNotNull { if (it.isJsonObject && !it.asJsonObject.has("notice_id")) outageMinutes(it.asJsonObject) else null }
-        .filter { date.isAfter(now.toLocalDate()) || it.second > minuteOf(now) }
-        .distinct().sortedBy { it.first }
-}
-
-/**
- * Compares only the outage hours that are still ahead or in progress. The start
- * or end of an outage, a new title or a cache timestamp is not a change.
- */
-internal fun scheduleChange(
-    old: JsonObject?,
-    new: JsonObject?,
-    now: LocalDateTime = LocalDateTime.now(KYIV_ZONE)
-): ScheduleChange {
-    val date = new?.scheduleDate() ?: return ScheduleChange.NONE
-    if (date.isBefore(now.toLocalDate())) return ScheduleChange.NONE
-    val hours = remainingScheduleHours(new, now)
-    // On a day with only an accident or repair works the schedule is still to come.
-    val known = old?.takeIf { it.scheduleDate() == date }?.let { remainingScheduleHours(it, now) }
-        ?.takeIf { it.isNotEmpty() || old.text("has_schedule") != "false" }
-    return when {
-        known == hours -> ScheduleChange.NONE
-        hours.isNotEmpty() -> if (known == null) ScheduleChange.PUBLISHED else ScheduleChange.CHANGED
-        // Hours may also be missing because they could not be read.
-        !known.isNullOrEmpty() && new.text("has_schedule") == "true" -> ScheduleChange.CANCELLED
-        else -> ScheduleChange.NONE
-    }
-}

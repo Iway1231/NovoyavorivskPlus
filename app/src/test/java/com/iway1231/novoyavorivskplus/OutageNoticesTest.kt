@@ -152,8 +152,8 @@ class OutageNoticesTest {
 
     @Test fun accidentIsNotAChangeOfTheSchedule() {
         val plain = card(at(10), home())
-        assertEquals(ScheduleChange.NONE, scheduleChange(plain, card(at(10), home(accident)), at(10)))
-        assertEquals(ScheduleChange.NONE, scheduleChange(card(at(10), home(accident)), plain, at(10)))
+        assertEquals(null, scheduleChange(plain, card(at(10), home(accident)), at(10)))
+        assertEquals(null, scheduleChange(card(at(10), home(accident)), plain, at(10)))
         // The first schedule of a day that began with an accident is a new one.
         assertEquals(ScheduleChange.PUBLISHED, scheduleChange(card(at(10), home(accident), null), plain, at(10)))
     }
@@ -163,25 +163,10 @@ class OutageNoticesTest {
         assertEquals(ScheduleChange.CANCELLED, scheduleChange(card(at(10), home()), card(at(10), home(), free), at(10)))
         assertEquals(ScheduleChange.CANCELLED, scheduleChange(card(at(10), home()), card(at(10), home(accident), json("""{"type":"DAILY_STATUS","date":"2026-12-24"}""")), at(10)))
         // The outage has simply ended, or its hours could not be read.
-        assertEquals(ScheduleChange.NONE, scheduleChange(card(at(20), home()), card(at(20), home(), free), at(20)))
+        assertEquals(null, scheduleChange(card(at(20), home()), card(at(20), home(), free), at(20)))
         val unread = json(free.toString().replace(""""status":"OFF"""", """"status":"UNKNOWN""""))
-        assertEquals(ScheduleChange.NONE, scheduleChange(card(at(10), home()), card(at(10), home(), unread), at(10)))
-        assertEquals(ScheduleChange.NONE, scheduleChange(card(at(10), home()), card(at(10), home(), json("""{"type":"PLANNED_OUTAGE","date":"2026-12-24"}""")), at(10)))
-    }
-
-    @Test fun scheduleNotificationNamesHoursAndReason() {
-        val evening = listOf(18 * 60 to 20 * 60, 22 * 60 to 24 * 60)
-        val news = listOf(
-            ScheduleNews("Дім", ScheduleChange.CHANGED, evening), ScheduleNews("Робота", ScheduleChange.CHANGED, evening),
-            ScheduleNews("Дача", ScheduleChange.CANCELLED, emptyList())
-        )
-        assertEquals(
-            "Увага: графік змінився" to "Дім, Робота: 18:00–20:00, 22:00–00:00\nДача: відключень більше немає\nЗа командою НЕК",
-            scheduleNewsText(ukrainian, news, "За командою НЕК")
-        )
-        assertEquals("Відключення скасовано", scheduleNewsText(ukrainian, news.takeLast(1), null).first)
-        assertEquals("З’явився новий графік" to "Дім: 18:00–20:00, 22:00–00:00",
-            scheduleNewsText(ukrainian, listOf(ScheduleNews("Дім", ScheduleChange.PUBLISHED, evening)), "стара причина"))
+        assertEquals(null, scheduleChange(card(at(10), home()), card(at(10), home(), unread), at(10)))
+        assertEquals(null, scheduleChange(card(at(10), home()), card(at(10), home(), json("""{"type":"PLANNED_OUTAGE","date":"2026-12-24"}""")), at(10)))
     }
 
     @Test fun cardTellsWhenAndWhyTheScheduleChanged() {

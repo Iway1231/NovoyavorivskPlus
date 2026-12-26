@@ -245,6 +245,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
     var groups by remember { mutableStateOf<List<JsonObject>>(emptyList()) }
     var home by remember { mutableStateOf<JsonObject?>(null) }
     var powerStatus by remember { mutableStateOf(cachedJson(preferences, "cache_power")) }
+    var tomorrowStatus by remember { mutableStateOf(cachedJson(preferences, CACHE_TOMORROW)) }
     var waterStatus by remember { mutableStateOf<JsonObject?>(null) }
     var loadingGroups by remember { mutableStateOf(true) }
     var loadingHome by remember { mutableStateOf(false) }
@@ -289,6 +290,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
             known = cachedHome
         }
         cachedJson(preferences, "cache_power")?.let { powerStatus = it }
+        tomorrowStatus = cachedJson(preferences, CACHE_TOMORROW)
         cachedJson(preferences, "cache_water")?.let { cachedWater ->
             waterStatus = cachedWater
             known?.let { mergeWaterSection(strings, it, cachedWater, address) }
@@ -364,7 +366,10 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                     powerStatus
                 }
             }
-            if (failure?.affectsAllRequests != true) refreshTomorrowStatus(preferences, api)
+            if (failure?.affectsAllRequests != true) {
+                refreshTomorrowStatus(preferences, api)
+                tomorrowStatus = cachedJson(preferences, CACHE_TOMORROW)
+            }
         }
         if (isShown()) {
             if (allowNetwork) {
@@ -463,6 +468,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
             location = location,
             home = home,
             powerStatus = powerStatus,
+            tomorrowStatus = tomorrowStatus,
             now = now,
             loading = loadingHome,
             error = error,
@@ -1115,6 +1121,7 @@ private fun LocationDetailsScreen(
     location: SavedLocation,
     home: JsonObject?,
     powerStatus: JsonObject?,
+    tomorrowStatus: JsonObject?,
     now: LocalDateTime,
     loading: Boolean,
     error: LoadError?,
@@ -1152,7 +1159,9 @@ private fun LocationDetailsScreen(
                     cacheUpdatedAt?.let { timestamp -> it.addProperty("_cache_updated_at", timestamp) }
                 }
             } else source
-            ServiceCard(section, darkTheme, now.toLocalDate())
+            val tomorrow = if (section === source) null
+                else tomorrowElectricity(strings, source, tomorrowStatus, section, location.address, location.groupId, now)
+            ServiceCard(section, darkTheme, now.toLocalDate(), tomorrow)
         }
         if (serverRestarting) ServerRestartingText()
         error?.let { LoadErrorCard(it, showingSaved = home != null, onRetry) }
@@ -1335,7 +1344,7 @@ internal fun normalizeAddress(value: String): String = value
     .trim()
 
 @Composable
-internal fun ServiceCard(section: JsonObject, darkTheme: Boolean, today: LocalDate = LocalDate.now(KYIV_ZONE)) {
+internal fun ServiceCard(section: JsonObject, darkTheme: Boolean, today: LocalDate = LocalDate.now(KYIV_ZONE), tomorrow: JsonObject? = null) {
     val id = section.get("id")?.asString.orEmpty()
     val label = when (id) {
         "electricity" -> stringResource(R.string.service_electricity)
@@ -1405,7 +1414,7 @@ internal fun ServiceCard(section: JsonObject, darkTheme: Boolean, today: LocalDa
             notices.forEach { NoticeBox(it) }
             if (id == "electricity") {
                 Spacer(Modifier.height(14.dp))
-                WeeklySchedule(section, today, section.get("_cache_updated_at")?.takeUnless { it.isJsonNull }?.asLong)
+                WeeklySchedule(section, tomorrow, today, section.get("_cache_updated_at")?.takeUnless { it.isJsonNull }?.asLong)
             }
         }
     }
@@ -1437,15 +1446,17 @@ private data class SchedulePeriod(
 )
 
 @Composable
-private fun WeeklySchedule(section: JsonObject, today: LocalDate, updatedAt: Long? = null) {
-    val dateValue = section.get("date")?.takeUnless { it.isJsonNull }?.asString
-    val scheduleDate = remember(dateValue) {
+private fun WeeklySchedule(mainSection: JsonObject, tomorrow: JsonObject?, today: LocalDate, updatedAt: Long? = null) {
+    val dateValue = mainSection.get("date")?.takeUnless { it.isJsonNull }?.asString
+    val mainDate = remember(dateValue) {
         dateValue?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
     }
-    val anchorDate = initialScheduleDay(scheduleDate, today)
+    val anchorDate = initialScheduleDay(mainDate, today)
     var selectedDate by remember(anchorDate) { mutableStateOf(anchorDate) }
-    val weekStart = anchorDate.minusDays((anchorDate.dayOfWeek.value - 1).toLong())
-    val weekDays = (0L..6L).map { weekStart.plusDays(it) }
+    val tomorrowDate = tomorrow?.scheduleDate()?.takeIf { it.isAfter(today) }
+    val weekDays = scheduleDays(anchorDate, tomorrowDate)
+    val section = if (tomorrow != null && selectedDate == tomorrowDate) tomorrow else mainSection
+    val scheduleDate = if (section === tomorrow) tomorrowDate else mainDate
     val strings = LocalContext.current.strings
     val dayNames = stringArrayResource(R.array.weekdays_short)
 
@@ -1501,7 +1512,9 @@ private fun WeeklySchedule(section: JsonObject, today: LocalDate, updatedAt: Lon
 
     if (outages.isEmpty()) {
         val message = when {
-            section.get("status")?.takeUnless { it.isJsonNull }?.asString == "UNKNOWN" -> stringResource(R.string.schedule_unknown_address)
+            // The state of a later day is unknown even when its schedule is not.
+            section.get("status")?.takeUnless { it.isJsonNull }?.asString == "UNKNOWN" &&
+                section.get("has_schedule")?.asBoolean != true -> stringResource(R.string.schedule_unknown_address)
             intervals == null || intervals.size() > 0 -> stringResource(R.string.schedule_missing)
             else -> stringResource(R.string.schedule_day_no_outages)
         }

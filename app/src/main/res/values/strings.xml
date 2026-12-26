@@ -167,6 +167,12 @@
     <string name="schedule_cancelled_at">Відключення скасовано о %1$s</string>
     <string name="schedule_cancelled_title">Відключення скасовано</string>
     <string name="schedule_no_more_outages">відключень більше немає</string>
+    <string name="schedule_published_tomorrow">З’явився графік на завтра, %1$s</string>
+    <string name="schedule_changed_tomorrow">Увага: змінився графік на завтра, %1$s</string>
+    <string name="schedule_cancelled_tomorrow">Скасовано відключення на завтра, %1$s</string>
+    <string name="schedule_no_outages">відключень не заплановано</string>
+    <string name="schedule_hours_added">Додано: %1$s</string>
+    <string name="schedule_hours_removed">Прибрано: %1$s</string>
 
     <!-- New version of the app -->
     <string name="update_channel">Нові версії застосунку</string>
