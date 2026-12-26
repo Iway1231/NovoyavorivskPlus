@@ -13,6 +13,10 @@ interface PowerApi {
     @GET("api/v1/status")
     suspend fun getPowerStatus(): JsonObject
 
+    /** Holds "status", which is null until tomorrow's schedule is published. */
+    @GET("api/v1/status/tomorrow")
+    suspend fun getTomorrowPowerStatus(): JsonObject
+
     @GET("api/v1/water/status")
     suspend fun getWaterStatus(): JsonObject
 

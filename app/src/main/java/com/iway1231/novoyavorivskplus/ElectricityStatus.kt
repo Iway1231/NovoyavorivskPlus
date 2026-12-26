@@ -1,9 +1,12 @@
 package com.iway1231.novoyavorivskplus
 
+import android.content.SharedPreferences
 import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonNull
 import com.google.gson.JsonObject
+import com.iway1231.novoyavorivskplus.api.PowerApi
+import kotlinx.coroutines.CancellationException
 import java.time.LocalDate
 import java.time.LocalDateTime
 
@@ -148,6 +151,48 @@ internal fun addressSpecificElectricity(
     return result
 }
 
+internal const val CACHE_TOMORROW = "cache_power_tomorrow"
+
+/** Saves tomorrow's schedule for the reminders. A failure keeps the saved one. */
+internal suspend fun refreshTomorrowStatus(preferences: SharedPreferences, api: PowerApi) {
+    val answer = try {
+        api.getTomorrowPowerStatus()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        return
+    }
+    val status = answer.get("status")?.takeIf { it.isJsonObject }
+    preferences.edit().apply { if (status != null) putString(CACHE_TOMORROW, status.toString()) else remove(CACHE_TOMORROW) }.apply()
+}
+
+/**
+ * The next day of a saved address, or null when its schedule is not known. The newer card of
+ * [today] wins when the saved schedule is already about the same day.
+ */
+internal fun tomorrowElectricity(
+    strings: Strings,
+    section: JsonObject,
+    tomorrow: JsonObject?,
+    today: JsonObject,
+    address: String,
+    group: String,
+    now: LocalDateTime
+): JsonObject? {
+    val card = if (group.startsWith(LOE_PREFIX)) {
+        val schedule = section.get("tomorrow")?.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+        JsonObject().apply {
+            schedule.get("date")?.let { add("date", it) }
+            add("intervals", JsonArray().apply { hoursToIntervals(schedule.array("outages")).forEach(::add) })
+        }
+    } else {
+        // The notices of the section are about today; tomorrow's outages have their own in the status.
+        val withoutNotices = section.deepCopy().apply { remove("notices") }
+        addressSpecificElectricity(strings, withoutNotices, tomorrow ?: return null, address, group, now)
+    }
+    return card.takeIf { it.scheduleDate() != null && it.scheduleDate() != today.scheduleDate() }
+}
+
 private fun nextOutageText(strings: Strings, intervals: List<JsonObject>, now: LocalDateTime): String {
     val next = intervals.filter { (outageMinutes(it)?.first ?: -1) > minuteOf(now) }
         .minByOrNull { outageMinutes(it)!!.first }
@@ -251,6 +296,7 @@ internal fun keepKnownLoeSchedule(fresh: JsonObject, old: JsonObject?, today: Lo
     fresh.add("date", old.get("date").deepCopy())
     fresh.add("outages", JsonArray().apply { outages.forEach { add(it.deepCopy()) } })
     if (outages.isEmpty() && fresh.text("status") != "OFF") fresh.addProperty("status", "ON")
+    old.get("tomorrow")?.let { fresh.add("tomorrow", it.deepCopy()) }
 }
 
 private fun evaluateScheduledState(

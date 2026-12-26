@@ -182,4 +182,17 @@ class WaterStatusTest {
         assertEquals("UNKNOWN", statusOf(ahead, noon.withHour(16)))
         assertEquals("UNKNOWN", statusOf(ahead, noon.plusDays(1)))
     }
+
+    @Test fun partOfALongerOutageTellsItsRealStartAndEnd() {
+        fun subtitle(from: String, to: String?, starts: String?, ends: String?) =
+            waterSectionFromStatus(ukrainian, outage(from, to, true).apply {
+                addProperty("starts_at", starts)
+                addProperty("ends_at", ends)
+            }, address, noon)!!.get("subtitle").asString.substringAfter(" • ")
+        assertEquals("Час: 22:00–16.12 06:00", subtitle("22:00", "23:59", "2026-12-15T22:00:00", "2026-12-16T06:00:00"))
+        assertEquals("Час: 14.12 22:00–06:00", subtitle("00:00", "06:00", "2026-12-14T22:00:00", "2026-12-15T06:00:00"))
+        assertEquals("Час: 10:00–23:59", subtitle("10:00", "23:59", "2026-12-15T10:00:00", "2026-12-16T00:00:00"))
+        assertEquals("З 14.12 14:00, час відновлення невідомий", subtitle("00:00", null, "2026-12-14T14:00:00", null))
+        assertEquals("Час: 10:00–16:00", subtitle("10:00", "16:00", null, null))
+    }
 }

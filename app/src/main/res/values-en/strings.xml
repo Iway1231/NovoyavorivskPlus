@@ -47,6 +47,8 @@
     <string name="street_or_address">Street or address (in Ukrainian)</string>
     <string name="address_not_found">Address not found</string>
     <string name="street_choose_building">%1$s · choose a building</string>
+    <string name="choose_group">Choose a group</string>
+    <string name="address_in_several_groups">The operator lists %1$s in several groups. Choose the group of your address.</string>
     <string name="choose_address_again">Choose the address again</string>
     <string name="building_number">%1$s</string>
 
