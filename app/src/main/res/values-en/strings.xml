@@ -76,8 +76,12 @@
     <!-- About -->
     <string name="about_purpose">We made this app as a free and handy helper during power outages.</string>
     <string name="about_accuracy">Actual outages may differ from the planned ones because of the difficult situation in Ukraine’s power system.</string>
-    <string name="about_coverage">The app covers the towns and villages of the Novoyavorivsk community. The schedules come from Naftogaz Teplo and Lvivoblenergo.</string>
-    <string name="about_independence">We are not affiliated with any electricity supplier or producer.</string>
+    <string name="about_independence">This is an unofficial app. It is not affiliated with and does not represent the electricity suppliers, the water utility, the city council or any other public authority.</string>
+    <string name="about_coverage">The app covers the towns and villages of the Novoyavorivsk community. The schedules and outage notices come from public sources:</string>
+    <string name="source_naftogaz">Naftogaz Teplo: power grid channel</string>
+    <string name="source_loe">Lvivoblenergo: outage schedule</string>
+    <string name="source_water">Water utility: water notices</string>
+    <string name="privacy_policy">Privacy policy</string>
     <string name="about_slogan">🇺🇦 Together we will win!</string>
 
     <!-- Service card -->
@@ -147,6 +151,8 @@
     <string name="exact_reminders_title">On-time reminders</string>
     <string name="exact_reminders_text">Android may currently delay outage reminders. To get them on time, allow “Alarms &amp; reminders” for this app in the phone settings.</string>
     <string name="open_settings">Open settings</string>
+    <string name="background_work_title">Background work</string>
+    <string name="background_work_text">Android may delay new schedules and emergency outage notices. To get them on time, open the settings, choose “All apps”, find this app and turn off battery optimization for it.</string>
     <string name="reminder_test_address">Test address</string>
     <string name="new_schedules_channel">New schedules: %1$s</string>
     <string name="schedule_changed_title">Attention: the schedule has changed</string>

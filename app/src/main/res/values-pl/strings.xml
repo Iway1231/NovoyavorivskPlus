@@ -76,8 +76,12 @@
     <!-- About -->
     <string name="about_purpose">Stworzyliśmy tę aplikację jako bezpłatną i wygodną pomoc podczas wyłączeń prądu.</string>
     <string name="about_accuracy">Rzeczywiste wyłączenia mogą różnić się od planowanych z powodu trudnej sytuacji w systemie energetycznym Ukrainy.</string>
-    <string name="about_coverage">Aplikacja obejmuje miejscowości gminy Novoyavorivsk. Harmonogramy pochodzą od Naftogaz Teplo i Lvivoblenergo.</string>
-    <string name="about_independence">Nie jesteśmy powiązani z żadnym dostawcą ani producentem energii elektrycznej.</string>
+    <string name="about_independence">To nieoficjalna aplikacja. Nie jest powiązana z dostawcami energii elektrycznej, wodociągami, radą miasta ani innymi organami władzy i ich nie reprezentuje.</string>
+    <string name="about_coverage">Aplikacja obejmuje miejscowości gminy Novoyavorivsk. Harmonogramy i komunikaty o wyłączeniach pochodzą z publicznych źródeł:</string>
+    <string name="source_naftogaz">Naftogaz Teplo: kanał o sieci elektrycznej</string>
+    <string name="source_loe">Lvivoblenergo: harmonogram wyłączeń</string>
+    <string name="source_water">Wodociągi: komunikaty o wodzie</string>
+    <string name="privacy_policy">Polityka prywatności</string>
     <string name="about_slogan">🇺🇦 Razem zwyciężymy!</string>
 
     <!-- Service card -->
@@ -147,6 +151,8 @@
     <string name="exact_reminders_title">Punktualne przypomnienia</string>
     <string name="exact_reminders_text">Android może teraz opóźniać przypomnienia o wyłączeniach. Aby przychodziły na czas, włącz dla aplikacji uprawnienie „Alarmy i przypomnienia” w ustawieniach telefonu.</string>
     <string name="open_settings">Otwórz ustawienia</string>
+    <string name="background_work_title">Praca w tle</string>
+    <string name="background_work_text">Android może opóźniać nowe harmonogramy i komunikaty o awariach. Aby przychodziły na czas, otwórz ustawienia, wybierz „Wszystkie aplikacje”, znajdź tę aplikację i wyłącz dla niej optymalizację baterii.</string>
     <string name="reminder_test_address">Adres testowy</string>
     <string name="new_schedules_channel">Nowe harmonogramy: %1$s</string>
     <string name="schedule_changed_title">Uwaga: harmonogram się zmienił</string>
