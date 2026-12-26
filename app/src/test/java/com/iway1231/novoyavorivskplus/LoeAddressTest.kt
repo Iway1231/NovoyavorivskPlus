@@ -142,7 +142,7 @@ class LoeAddressTest {
         fun failed(extra: String = "") = section(status = "UNKNOWN", date = null, outages = "[]", extra = extra)
         val kept = failed().also { keepKnownLoeSchedule(it, section(), today) }
         assertEquals("OFF", card(kept, at(9)).state())
-        assertEquals(ScheduleChange.NONE, scheduleChange(card(section(), at(9)), card(kept, at(9)), at(9)))
+        assertEquals(null, scheduleChange(card(section(), at(9)), card(kept, at(9)), at(9)))
         assertEquals("ON", card(failed().also { keepKnownLoeSchedule(it, section(outages = "[]"), today) }, at(9)).state())
         // Yesterday's hours, a reported outage without hours and a wrong address give nothing to keep.
         assertEquals("UNKNOWN", card(failed().also { keepKnownLoeSchedule(it, section(), today.plusDays(1)) }, at(9)).state())

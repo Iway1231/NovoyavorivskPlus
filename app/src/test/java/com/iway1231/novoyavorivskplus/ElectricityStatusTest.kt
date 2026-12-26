@@ -62,8 +62,8 @@ class ElectricityStatusTest {
             """{"type":"GROUP_SCHEDULE","date":"2026-12-24","intervals":null,"groups":{"2.1":{"status":"UNKNOWN","outages":[]}}}"""
         )
         assertEquals("UNKNOWN", card(at(9), unread).state())
-        assertEquals(ScheduleChange.NONE, scheduleChange(card(at(9)), card(at(9), unread), at(9)))
-        assertEquals(ScheduleChange.NONE, scheduleChange(card(at(9), unread), card(at(9), unread), at(9)))
+        assertEquals(null, scheduleChange(card(at(9)), card(at(9), unread), at(9)))
+        assertEquals(null, scheduleChange(card(at(9), unread), card(at(9), unread), at(9)))
 
         // A separate outage of the same group is still shown.
         unread.add("intervals", json("""{"i":[{"from_time":"13:00","to_time":"14:00","status":"OFF","naftogaz":{"group":"2.1"}}]}""").get("i"))
@@ -103,7 +103,7 @@ class ElectricityStatusTest {
     @Test fun startAndEndOfAnOutageAreNotScheduleChanges() {
         for (hour in listOf(8, 10, 12, 20)) {
             val before = card(at(hour).minusMinutes(5)).apply { addProperty("_cache_updated_at", 1L) }
-            assertEquals(ScheduleChange.NONE, scheduleChange(before, card(at(hour)), at(hour)))
+            assertEquals(null, scheduleChange(before, card(at(hour)), at(hour)))
         }
     }
 
@@ -115,7 +115,7 @@ class ElectricityStatusTest {
         assertEquals(ScheduleChange.PUBLISHED, scheduleChange(card(at(1), yesterday), card(at(1)), at(1)))
         // Hours that have passed do not matter any more.
         val pastOnly = json(schedule.toString().replace("08:00-10:00", "09:00-11:00"))
-        assertEquals(ScheduleChange.NONE, scheduleChange(card(at(12)), card(at(12), pastOnly), at(12)))
-        assertTrue(scheduleChange(card(at(23)), card(at(23)), at(23)) == ScheduleChange.NONE)
+        assertEquals(null, scheduleChange(card(at(12)), card(at(12), pastOnly), at(12)))
+        assertEquals(null, scheduleChange(card(at(23)), card(at(23)), at(23)))
     }
 }

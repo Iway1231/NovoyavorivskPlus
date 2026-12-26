@@ -30,13 +30,16 @@ internal data class WidgetState(
 
 private const val DAY_MINUTES = 24 * 60
 
-/** Outages that overlap or follow each other are one outage for the reader. */
-internal fun mergedOutages(card: JsonObject): List<Pair<Int, Int>> {
-    val hours = card.get("intervals")?.takeIf { it.isJsonArray }?.asJsonArray
+internal fun mergedOutages(card: JsonObject): List<Pair<Int, Int>> = mergeHours(
+    card.get("intervals")?.takeIf { it.isJsonArray }?.asJsonArray
         ?.mapNotNull { if (it.isJsonObject) outageMinutes(it.asJsonObject) else null }
-        .orEmpty().sortedBy { it.first }
+        .orEmpty()
+)
+
+/** Outages that overlap or follow each other are one outage for the reader. */
+internal fun mergeHours(hours: List<Pair<Int, Int>>): List<Pair<Int, Int>> {
     val merged = mutableListOf<Pair<Int, Int>>()
-    hours.forEach { (from, to) ->
+    hours.sortedBy { it.first }.forEach { (from, to) ->
         val last = merged.lastOrNull()
         if (last != null && from <= last.second) merged[merged.lastIndex] = last.first to maxOf(last.second, to)
         else merged += from to to

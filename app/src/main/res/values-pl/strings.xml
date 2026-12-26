@@ -167,6 +167,12 @@
     <string name="schedule_cancelled_at">Wyłączenia odwołano o %1$s</string>
     <string name="schedule_cancelled_title">Wyłączenia odwołano</string>
     <string name="schedule_no_more_outages">nie ma więcej wyłączeń</string>
+    <string name="schedule_published_tomorrow">Jest harmonogram na jutro, %1$s</string>
+    <string name="schedule_changed_tomorrow">Uwaga: zmienił się harmonogram na jutro, %1$s</string>
+    <string name="schedule_cancelled_tomorrow">Odwołano jutrzejsze wyłączenia, %1$s</string>
+    <string name="schedule_no_outages">nie zaplanowano wyłączeń</string>
+    <string name="schedule_hours_added">Dodano: %1$s</string>
+    <string name="schedule_hours_removed">Usunięto: %1$s</string>
 
     <!-- New version of the app -->
     <string name="update_channel">Nowe wersje aplikacji</string>

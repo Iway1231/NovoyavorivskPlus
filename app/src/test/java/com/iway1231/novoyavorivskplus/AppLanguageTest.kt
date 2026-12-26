@@ -58,7 +58,7 @@ class AppLanguageTest {
             val expected = card(ukrainian, noon.withHour(hour))
             val actual = card(strings, noon.withHour(hour))
             for (key in listOf("status", "intervals", "date")) assertEquals(expected.get(key), actual.get(key))
-            assertEquals(ScheduleChange.NONE, scheduleChange(expected, actual, noon.withHour(hour)))
+            assertEquals(null, scheduleChange(expected, actual, noon.withHour(hour)))
         }
     }
 

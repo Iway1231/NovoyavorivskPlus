@@ -167,6 +167,12 @@
     <string name="schedule_cancelled_at">Outages cancelled at %1$s</string>
     <string name="schedule_cancelled_title">Outages cancelled</string>
     <string name="schedule_no_more_outages">no more outages</string>
+    <string name="schedule_published_tomorrow">Tomorrow’s schedule is out, %1$s</string>
+    <string name="schedule_changed_tomorrow">Attention: tomorrow’s schedule has changed, %1$s</string>
+    <string name="schedule_cancelled_tomorrow">Tomorrow’s outages cancelled, %1$s</string>
+    <string name="schedule_no_outages">no outages scheduled</string>
+    <string name="schedule_hours_added">Added: %1$s</string>
+    <string name="schedule_hours_removed">Removed: %1$s</string>
 
     <!-- New version of the app -->
     <string name="update_channel">New app versions</string>
