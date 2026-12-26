@@ -574,6 +574,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                                     selectedAddress = next?.address.orEmpty()
                                     selectedGroup = next?.groupId ?: selectedGroup
                                     showDetails = false
+                                    scope.launch { loadHome(selectedGroup) }
                                 }
                             }.padding(8.dp))
                         }
