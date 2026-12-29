@@ -27,7 +27,7 @@ internal fun isAddressInLocation(address: String, location: String): Boolean {
  * Operators spell street names differently: "А. Шептицького" and "Шептицького Андрея".
  * The same surname and building may be this address, so water must not be promised there.
  */
-private fun mayBeSameAddress(address: String, location: String): Boolean {
+internal fun mayBeSameAddress(address: String, location: String): Boolean {
     val words = addressWords(address)
     val street = addressWords(location.substringBefore(", буд.")).lastOrNull { it.length >= 4 } ?: return false
     val building = addressWords(location.substringAfter(", буд.", "")).firstOrNull()
@@ -35,10 +35,16 @@ private fun mayBeSameAddress(address: String, location: String): Boolean {
 }
 
 /** The places that a notice names; none means the whole community. */
-private fun noticeLocations(notice: JsonObject): List<String> =
+internal fun noticeLocations(notice: JsonObject): List<String> =
     notice.get("locations")?.takeIf { it.isJsonArray }?.asJsonArray
         ?.mapNotNull { it.takeUnless { value -> value.isJsonNull }?.asString }
         .orEmpty()
+
+/** All notices of the answer; older answers, also cached ones, are a single notice themselves. */
+internal fun waterNotices(status: JsonObject): List<JsonObject> =
+    status.get("notices")?.takeIf { it.isJsonArray }?.asJsonArray
+        ?.mapNotNull { it.takeIf { value -> value.isJsonObject }?.asJsonObject }
+        .orEmpty().ifEmpty { listOf(status) }
 
 /** The card for an address that no notice names; the outages themselves are not shown as its own. */
 private fun waterSectionElsewhere(strings: Strings, status: JsonObject, notices: List<JsonObject>, address: String, now: LocalDateTime): JsonObject {
@@ -73,9 +79,7 @@ internal fun waterSectionFromStatus(
     now: LocalDateTime = LocalDateTime.now(KYIV_ZONE)
 ): JsonObject? {
     if (status == null) return null
-    val notices = status.get("notices")?.takeIf { it.isJsonArray }?.asJsonArray
-        ?.mapNotNull { it.takeIf { value -> value.isJsonObject }?.asJsonObject }
-        .orEmpty().ifEmpty { listOf(status) }
+    val notices = waterNotices(status)
     val sections = notices.filter { notice ->
         val locations = noticeLocations(notice)
         locations.isEmpty() || locations.any { isAddressInLocation(selectedAddress, it) }

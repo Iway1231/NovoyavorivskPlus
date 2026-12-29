@@ -10,8 +10,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Build
-import android.os.SystemClock
-import android.widget.RemoteViews
 import com.google.gson.JsonObject
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -25,16 +23,20 @@ class OutageNotificationReceiver : BroadcastReceiver() {
         internal const val EXTRA_START = "start"
         internal const val EXTRA_START_MILLIS = "start_millis"
         internal const val EXTRA_NOTIFICATION_ID = "notification_id"
+        internal const val EXTRA_WATER = "water"
+        private const val WATER_TAG = "water"
         private const val NO_START = Long.MAX_VALUE
 
         fun showTest(context: Context) {
             val start = LocalDateTime.now(KYIV_ZONE).truncatedTo(ChronoUnit.MINUTES).plusMinutes(30)
-            val intent = Intent(context, OutageNotificationReceiver::class.java)
-                .putExtra(EXTRA_ADDRESS, context.strings.get(R.string.reminder_test_address))
-                .putExtra(EXTRA_START, start.format(REMINDER_TIME))
-                .putExtra(EXTRA_START_MILLIS, start.atZone(KYIV_ZONE).toInstant().toEpochMilli())
-                .putExtra(EXTRA_NOTIFICATION_ID, 900001)
-            context.sendBroadcast(intent)
+            listOf(false, true).forEach { isWater ->
+                context.sendBroadcast(Intent(context, OutageNotificationReceiver::class.java)
+                    .putExtra(EXTRA_ADDRESS, context.strings.get(R.string.reminder_test_address))
+                    .putExtra(EXTRA_START, start.format(REMINDER_TIME))
+                    .putExtra(EXTRA_START_MILLIS, start.atZone(KYIV_ZONE).toInstant().toEpochMilli())
+                    .putExtra(EXTRA_NOTIFICATION_ID, 900001)
+                    .putExtra(EXTRA_WATER, isWater))
+            }
         }
     }
 
@@ -45,56 +47,38 @@ class OutageNotificationReceiver : BroadcastReceiver() {
         val millisLeft = startMillis - System.currentTimeMillis()
         if (millisLeft <= 0) return
         // The language may have changed since the reminder was planned.
-        val strings = context.inAppLanguage().strings
-        val channelId = "outage_notifications"
+        val localized = context.inAppLanguage()
+        val strings = localized.strings
+        val isWater = intent.getBooleanExtra(EXTRA_WATER, false)
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val channelId = if (isWater) createWaterChannel(manager, strings) else "outage_notifications".also {
             manager.createNotificationChannel(
-                NotificationChannel(channelId, strings.get(R.string.power_outage), NotificationManager.IMPORTANCE_HIGH)
+                NotificationChannel(it, strings.get(R.string.power_outage), NotificationManager.IMPORTANCE_HIGH)
             )
         }
         // The clock time stays right however late the reminder is shown or read.
-        val title = strings.get(R.string.reminder_title, intent.getStringExtra(EXTRA_START).orEmpty())
+        val title = strings.get(if (isWater) R.string.water_notification_at else R.string.reminder_title, intent.getStringExtra(EXTRA_START).orEmpty())
         val text = strings.displayAddress(intent.getStringExtra(EXTRA_ADDRESS).orEmpty())
             .ifBlank { strings.get(R.string.reminder_no_address) }
-        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            Notification.Builder(context, channelId)
-        } else {
-            Notification.Builder(context)
-        }
-        if (startMillis == NO_START) {
-            builder.setStyle(Notification.BigTextStyle().bigText(text))
-        } else {
-            // The phone itself counts down, so the time left is right whenever the
-            // reminder is shown or read. At zero it would go below, so it is removed.
-            fun countdown(layout: Int) = RemoteViews(context.packageName, layout).apply {
-                setTextViewText(R.id.reminder_title, title)
-                setChronometer(R.id.reminder_countdown, SystemClock.elapsedRealtime() + millisLeft, strings.get(R.string.until_outage, "%s"), true)
-                setTextViewText(R.id.reminder_address, text)
-            }
-            builder.setStyle(Notification.DecoratedCustomViewStyle())
-                .setCustomContentView(countdown(R.layout.reminder_collapsed))
-                .setCustomBigContentView(countdown(R.layout.reminder_expanded))
-                .setTimeoutAfter(millisLeft)
-        }
-        manager.notify(intent.getIntExtra(EXTRA_NOTIFICATION_ID, 0), builder
-            .setSmallIcon(android.R.drawable.ic_dialog_alert)
-            .setContentTitle(title)
-            .setContentText(text)
+        // Water and electricity may go off at the same moment, so the tag keeps them apart.
+        manager.notify(if (isWater) WATER_TAG else null, intent.getIntExtra(EXTRA_NOTIFICATION_ID, 0), Notification.Builder(context, channelId)
+            .setCard(localized, if (isWater) OutageKind.WATER else OutageKind.POWER, title, text, millisLeft = millisLeft.takeIf { startMillis != NO_START })
+            .setContentIntent(openAppIntent(context))
             .setAutoCancel(true)
-            .setDefaults(Notification.DEFAULT_ALL)
             .build())
     }
 }
 
 private val REMINDER_LEADS = listOf(30, 20, 10)
+private const val WATER_LEAD = 30
 
 /** One notification before an outage, shared by all [places] it starts for. */
-internal data class OutageReminder(val start: LocalDateTime, val lead: Int, val places: List<String>) {
+internal data class OutageReminder(val start: LocalDateTime, val lead: Int, val places: List<String>, val isWater: Boolean = false) {
     val trigger: LocalDateTime get() = start.minusMinutes(lead.toLong())
 
     /** Built from the start and the lead, so the same reminder keeps its id. */
-    val id: Int get() = (start.atZone(KYIV_ZONE).toEpochSecond() / 60).toInt() * LEAD_SLOTS + REMINDER_LEADS.indexOf(lead)
+    val id: Int get() = (start.atZone(KYIV_ZONE).toEpochSecond() / 60).toInt() * LEAD_SLOTS +
+        if (isWater) WATER_SLOT else REMINDER_LEADS.indexOf(lead)
 
     val startMillis: Long get() = start.atZone(KYIV_ZONE).toInstant().toEpochMilli()
 
@@ -103,9 +87,11 @@ internal data class OutageReminder(val start: LocalDateTime, val lead: Int, val 
 
     companion object {
         private const val LEAD_SLOTS = 4
+        // The last slot, which electricity leaves free.
+        private const val WATER_SLOT = 3
 
         fun triggerMillis(id: Int): Long =
-            (id / LEAD_SLOTS - (REMINDER_LEADS.getOrNull(id % LEAD_SLOTS) ?: 0)) * 60_000L
+            (id / LEAD_SLOTS - (REMINDER_LEADS.getOrNull(id % LEAD_SLOTS) ?: WATER_LEAD)) * 60_000L
     }
 }
 
@@ -118,6 +104,13 @@ internal fun planReminders(cards: List<Pair<String, List<JsonObject>>>, now: Loc
     cards.flatMap { (place, days) -> outageStarts(days).map { it to place } }
         .groupBy({ it.first }, { it.second })
         .flatMap { (start, places) -> REMINDER_LEADS.map { OutageReminder(start, it, places.distinct()) } }
+        .filter { it.start.isAfter(now) }
+
+/** One reminder before every water outage whose start is known, shared by all places it starts for. */
+internal fun planWaterReminders(outages: List<Pair<String, List<WaterOutage>>>, now: LocalDateTime): List<OutageReminder> =
+    outages.flatMap { (place, found) -> found.filter { it.isCertain }.mapNotNull { it.start }.map { it to place } }
+        .groupBy({ it.first }, { it.second })
+        .map { (start, places) -> OutageReminder(start, WATER_LEAD, places.distinct(), isWater = true) }
         .filter { it.start.isAfter(now) }
 
 /** Hours that overlap or follow each other are one outage, so only its start counts. */
@@ -150,14 +143,17 @@ object OutageNotificationScheduler {
         val power = cachedJson(preferences, "cache_power")
         val tomorrow = cachedJson(preferences, CACHE_TOMORROW)
         val now = LocalDateTime.now(KYIV_ZONE)
-        val cards = loadSavedLocations(preferences).mapNotNull { location ->
+        val locations = loadSavedLocations(preferences)
+        val water = cachedJson(preferences, "cache_water")
+        val cards = locations.mapNotNull { location ->
             electricitySection(cachedJson(preferences, "cache_home_${homeCacheId(location.groupId, location.address)}"))
                 ?.let { section ->
                     val today = addressSpecificElectricity(context.strings, section, power, location.address, location.groupId, now)
                     location.nickname to listOfNotNull(today, tomorrowElectricity(context.strings, section, tomorrow, today, location.address, location.groupId, now))
                 }
         }
-        val reminders = planReminders(cards, now)
+        val reminders = planReminders(cards, now) +
+            planWaterReminders(locations.map { it.nickname to waterOutages(water, it.address) }, now)
         val alarm = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
 
         val newIds = reminders.map { it.id }.toSet()
@@ -171,6 +167,7 @@ object OutageNotificationScheduler {
                 .putExtra(OutageNotificationReceiver.EXTRA_START, reminder.start.format(REMINDER_TIME))
                 .putExtra(OutageNotificationReceiver.EXTRA_START_MILLIS, reminder.startMillis)
                 .putExtra(OutageNotificationReceiver.EXTRA_NOTIFICATION_ID, reminder.notificationId)
+                .putExtra(OutageNotificationReceiver.EXTRA_WATER, reminder.isWater)
             val pending = PendingIntent.getBroadcast(
                 context, reminder.id, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
@@ -233,7 +230,8 @@ internal object OutageNoticeNotifications {
         val now = LocalDateTime.now(KYIV_ZONE)
         val news = noticeNews(found, announced, now)
         if (news.isEmpty()) return
-        val strings = context.inAppLanguage().strings
+        val localized = context.inAppLanguage()
+        val strings = localized.strings
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, strings.get(R.string.notice_channel), NotificationManager.IMPORTANCE_HIGH)
         )
@@ -241,10 +239,7 @@ internal object OutageNoticeNotifications {
             val (title, text) = noticeNewsText(strings, item, now)
             // The end of an outage takes the place of the notification about its start.
             manager.notify(item.notice.id, NOTIFICATION_ID, Notification.Builder(context, CHANNEL_ID)
-                .setSmallIcon(if (item.isRestored) android.R.drawable.ic_dialog_info else android.R.drawable.ic_dialog_alert)
-                .setContentTitle(title)
-                .setContentText(text)
-                .setStyle(Notification.BigTextStyle().bigText(text))
+                .setCard(localized, OutageKind.POWER, title, text)
                 .setContentIntent(openAppIntent(context))
                 .setAutoCancel(true)
                 .build())
