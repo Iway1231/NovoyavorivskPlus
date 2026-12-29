@@ -11,7 +11,9 @@ import android.content.Intent
 import android.content.SharedPreferences
 import android.os.Build
 import com.google.gson.JsonObject
+import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
@@ -37,6 +39,7 @@ class OutageNotificationReceiver : BroadcastReceiver() {
                     .putExtra(EXTRA_NOTIFICATION_ID, 900001)
                     .putExtra(EXTRA_WATER, isWater))
             }
+            PowerReturnNotifications.show(context, PowerReturn(start, listOf(context.strings.get(R.string.reminder_test_address))))
         }
     }
 
@@ -71,6 +74,7 @@ class OutageNotificationReceiver : BroadcastReceiver() {
 
 private val REMINDER_LEADS = listOf(30, 20, 10)
 private const val WATER_LEAD = 30
+private const val RETURN_LEAD = 30L
 
 /** One notification before an outage, shared by all [places] it starts for. */
 internal data class OutageReminder(val start: LocalDateTime, val lead: Int, val places: List<String>, val isWater: Boolean = false) {
@@ -101,7 +105,7 @@ internal data class OutageReminder(val start: LocalDateTime, val lead: Int, val 
  * holding such an alarm.
  */
 internal fun planReminders(cards: List<Pair<String, List<JsonObject>>>, now: LocalDateTime): List<OutageReminder> =
-    cards.flatMap { (place, days) -> outageStarts(days).map { it to place } }
+    cards.flatMap { (place, days) -> outagePeriods(days).map { it.start to place } }
         .groupBy({ it.first }, { it.second })
         .flatMap { (start, places) -> REMINDER_LEADS.map { OutageReminder(start, it, places.distinct()) } }
         .filter { it.start.isAfter(now) }
@@ -113,8 +117,14 @@ internal fun planWaterReminders(outages: List<Pair<String, List<WaterOutage>>>, 
         .map { (start, places) -> OutageReminder(start, WATER_LEAD, places.distinct(), isWater = true) }
         .filter { it.start.isAfter(now) }
 
-/** Hours that overlap or follow each other are one outage, so only its start counts. */
-private fun outageStarts(days: List<JsonObject>): List<LocalDateTime> {
+/** The end is null when nobody has told when the power will be back. */
+internal data class OutagePeriod(val start: LocalDateTime, val end: LocalDateTime?) {
+    /** When to start counting down to the return; a short outage is counted from its start. */
+    val returnTrigger: LocalDateTime? get() = end?.let { maxOf(start, it.minusMinutes(RETURN_LEAD)) }
+}
+
+/** Hours that overlap or follow each other are one outage. */
+internal fun outagePeriods(days: List<JsonObject>): List<OutagePeriod> {
     val hours = days.flatMap { card ->
         val midnight = card.scheduleDate()?.atStartOfDay() ?: return@flatMap emptyList()
         card.get("intervals")?.takeIf { it.isJsonArray }?.asJsonArray
@@ -123,14 +133,38 @@ private fun outageStarts(days: List<JsonObject>): List<LocalDateTime> {
             // The operator writes the end of the day as 23:59, and the outage may go on after midnight.
             .map { (from, to) -> midnight.plusMinutes(from.toLong()) to midnight.plusMinutes(if (to == 24 * 60 - 1) 24 * 60L else to.toLong()) }
     }.sortedBy { it.first }
-    val starts = mutableListOf<LocalDateTime>()
-    var end: LocalDateTime? = null
+    val periods = mutableListOf<Pair<LocalDateTime, LocalDateTime>>()
     hours.forEach { (from, to) ->
-        if (end?.let { from.isAfter(it) } != false) starts += from
-        end = maxOf(end ?: to, to)
+        val last = periods.lastOrNull()
+        if (last == null || from.isAfter(last.second)) periods += from to to
+        else periods[periods.lastIndex] = last.first to maxOf(last.second, to)
     }
-    return starts
+    return periods.map { (start, end) -> OutagePeriod(start, end.takeIf { isEndKnown(days, it) }) }
 }
+
+private fun isEndKnown(days: List<JsonObject>, end: LocalDateTime): Boolean {
+    fun day(date: LocalDate) = days.firstOrNull { it.scheduleDate() == date }
+    if (end.toLocalTime() == LocalTime.MIDNIGHT) {
+        // The outage may go on after midnight, which only the schedule of the next day tells.
+        if (day(end.toLocalDate())?.get("has_schedule")?.asBoolean != true) return false
+        val before = day(end.toLocalDate().minusDays(1)) ?: return true
+        return !isEndUnknown(before, 24 * 60) && !isEndUnknown(before, 24 * 60 - 1)
+    }
+    return day(end.toLocalDate())?.let { !isEndUnknown(it, end.hour * 60 + end.minute) } ?: true
+}
+
+/** Places whose power is off now and is expected back soon, at [end]. */
+internal data class PowerReturn(val end: LocalDateTime, val places: List<String>) {
+    /** Not the start: after midnight the schedule of the new day may tell it differently. */
+    val key: String get() = "$end|${places.joinToString(", ")}"
+}
+
+internal fun powerReturns(cards: List<Pair<String, List<JsonObject>>>, now: LocalDateTime): List<PowerReturn> =
+    cards.mapNotNull { (place, days) ->
+        outagePeriods(days).firstOrNull { it.end != null && !now.isBefore(it.returnTrigger) && now.isBefore(it.end) }?.end?.let { it to place }
+    }
+        .groupBy({ it.first }, { it.second })
+        .map { (end, places) -> PowerReturn(end, places.distinct()) }
 
 object OutageNotificationScheduler {
     private const val PREF_IDS = "outage_reminder_ids"
@@ -174,6 +208,15 @@ object OutageNotificationScheduler {
             )
             setAlarm(alarm, OutageReminder.triggerMillis(reminder.id), pending)
         }
+        // The countdown to the return is due without any answer of the server, so the phone wakes up for it.
+        val returnDue = PendingIntent.getBroadcast(
+            context, 7106, Intent(context, BackgroundRefreshReceiver::class.java).setAction(BackgroundRefreshReceiver.ACTION_POWER_RETURN),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val nextReturn = cards.flatMap { (_, days) -> outagePeriods(days) }.mapNotNull { it.returnTrigger }.filter { it.isAfter(now) }.minOrNull()
+        if (nextReturn == null) alarm.cancel(returnDue)
+        else setAlarm(alarm, nextReturn.atZone(KYIV_ZONE).toInstant().toEpochMilli(), returnDue)
+        PowerReturnNotifications.update(context, preferences, powerReturns(cards, now))
         preferences.edit().remove(OLD_PREF_IDS).putStringSet(PREF_IDS, newIds.map { it.toString() }.toSet()).apply()
     }
 
@@ -214,6 +257,45 @@ internal fun openAppIntent(context: Context): PendingIntent = PendingIntent.getA
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
 )
+
+/** Counts down the last half hour before the power is back. */
+internal object PowerReturnNotifications {
+    private const val PREF_SHOWN = "shown_power_returns"
+    private const val CHANNEL_ID = "power_return"
+    private const val NOTIFICATION_ID = 7106
+
+    /** Shows each time once, so a dismissed notification stays away, and removes a time that no longer holds. */
+    fun update(context: Context, preferences: SharedPreferences, returns: List<PowerReturn>) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (!manager.areNotificationsEnabled()) return
+        val shown = preferences.getStringSet(PREF_SHOWN, emptySet()).orEmpty()
+        val keys = returns.map { it.key }.toSet()
+        if (shown == keys) return
+        (shown - keys).forEach { manager.cancel(it, NOTIFICATION_ID) }
+        returns.filter { it.key !in shown }.forEach { show(context, it) }
+        preferences.edit().putStringSet(PREF_SHOWN, keys).apply()
+    }
+
+    fun show(context: Context, item: PowerReturn) {
+        val millisLeft = item.end.atZone(KYIV_ZONE).toInstant().toEpochMilli() - System.currentTimeMillis()
+        if (millisLeft <= 0) return
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val localized = context.inAppLanguage()
+        val strings = localized.strings
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, strings.get(R.string.power_return), NotificationManager.IMPORTANCE_DEFAULT)
+        )
+        val places = item.places.joinToString(", ") { strings.displayAddress(it) }
+        manager.notify(item.key, NOTIFICATION_ID, Notification.Builder(context, CHANNEL_ID)
+            .setCard(
+                localized, OutageKind.POWER, strings.get(R.string.power_return_at, item.end.format(REMINDER_TIME)),
+                "$places\n${strings.get(R.string.power_return_source)}", places, millisLeft, R.string.until_power_return
+            )
+            .setContentIntent(openAppIntent(context))
+            .setAutoCancel(true)
+            .build())
+    }
+}
 
 /** Tells about accidents, switching and repair works, and about power that is back after them. */
 internal object OutageNoticeNotifications {
