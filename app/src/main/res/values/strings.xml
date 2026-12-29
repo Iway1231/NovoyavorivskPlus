@@ -147,6 +147,10 @@
     <string name="operator_loe">Львівобленерго</string>
     <!-- %1$s is a clock time, such as 16:30 -->
     <string name="reminder_title">Відключення світла о %1$s</string>
+    <string name="power_return">Увімкнення світла</string>
+    <string name="power_return_at">Увімкнення світла о %1$s</string>
+    <string name="until_power_return">До ввімкнення: %1$s</string>
+    <string name="power_return_source">За даними оператора</string>
     <string name="water_notification">Відключення води</string>
     <string name="water_notification_at">Відключення води о %1$s</string>
     <!-- %1$s is a date, such as 30.12 -->

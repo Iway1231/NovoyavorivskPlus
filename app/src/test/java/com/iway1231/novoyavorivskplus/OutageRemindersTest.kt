@@ -103,4 +103,41 @@ class OutageRemindersTest {
         assertEquals(listOf(at(0).plusDays(1)), startsTomorrow(section, null, "loe:1.1"))
         assertEquals(null, startsTomorrow("""{"date":"2026-12-24","tomorrow":null}""", null, "loe:1.1"))
     }
+
+    private fun scheduled(vararg hours: String, date: String = "2026-12-24") =
+        card(*hours, date = date).apply { addProperty("has_schedule", true) }
+
+    @Test fun theCountdownToTheReturnComesHalfAnHourBefore() {
+        val cards = listOf("Дім" to listOf(scheduled("14:00-16:00", "16:00-18:00")), "Дача" to listOf(scheduled("17:45-18:00")))
+        assertTrue(powerReturns(cards, at(15, 45)).isEmpty())
+        assertTrue(powerReturns(cards, at(17, 29)).isEmpty())
+        assertEquals(listOf(PowerReturn(at(18), listOf("Дім"))), powerReturns(cards, at(17, 30)))
+        // An outage shorter than half an hour has not started before that.
+        assertEquals(listOf(PowerReturn(at(18), listOf("Дім", "Дача"))), powerReturns(cards, at(17, 45)))
+        assertTrue(powerReturns(cards, at(18)).isEmpty())
+        assertEquals(listOf(at(17, 30)), outagePeriods(cards.first().second).map { it.returnTrigger })
+    }
+
+    @Test fun anOutageUntilMidnightNeedsTheNextSchedule() {
+        val today = scheduled("20:00-24:00")
+        assertTrue(powerReturns(listOf("Дім" to listOf(today)), at(23, 45)).isEmpty())
+        // The schedule of tomorrow does not cover this group yet.
+        assertTrue(powerReturns(listOf("Дім" to listOf(today, card(date = "2026-12-25").apply { addProperty("has_schedule", false) })), at(23, 45)).isEmpty())
+        val midnight = LocalDateTime.of(2026, 12, 25, 0, 0)
+        assertEquals(midnight, powerReturns(listOf("Дім" to listOf(today, scheduled(date = "2026-12-25"))), at(23, 45)).single().end)
+        val next = scheduled("00:00-00:20", date = "2026-12-25")
+        assertTrue(powerReturns(listOf("Дім" to listOf(today, next)), at(23, 45)).isEmpty())
+        val evening = powerReturns(listOf("Дім" to listOf(today, next)), at(23, 55)).single()
+        assertEquals(midnight.plusMinutes(20), evening.end)
+        // After midnight only the new day is known, and the notification must stay the same.
+        assertEquals(evening.key, powerReturns(listOf("Дім" to listOf(next)), midnight.plusMinutes(5)).single().key)
+    }
+
+    @Test fun aGuessedEndHasNoCountdown() {
+        val accident = scheduled("14:00-17:00").apply {
+            getAsJsonArray("intervals").first().asJsonObject.addProperty("end_known", false)
+        }
+        assertTrue(powerReturns(listOf("Дім" to listOf(accident)), at(16, 45)).isEmpty())
+        assertEquals(listOf(OutagePeriod(at(14), null)), outagePeriods(listOf(accident)))
+    }
 }

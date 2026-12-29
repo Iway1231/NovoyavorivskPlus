@@ -147,6 +147,10 @@
     <string name="operator_loe">Lvivoblenergo</string>
     <!-- %1$s is a clock time, such as 16:30 -->
     <string name="reminder_title">Power outage at %1$s</string>
+    <string name="power_return">Power return</string>
+    <string name="power_return_at">Power back at %1$s</string>
+    <string name="until_power_return">Until the power is back: %1$s</string>
+    <string name="power_return_source">According to the operator</string>
     <string name="water_notification">Water outage</string>
     <string name="water_notification_at">Water outage at %1$s</string>
     <!-- %1$s is a date, such as 30.12 -->
