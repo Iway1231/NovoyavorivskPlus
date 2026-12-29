@@ -136,6 +136,7 @@ class BackgroundRefreshReceiver : BroadcastReceiver() {
                 preferences.edit().putString(PREF_SEEN_SCHEDULES, seen.encode(places, today)).apply()
             }
             OutageNoticeNotifications.announce(context, preferences, notices)
+            if (water != null) WaterNotifications.announce(context, preferences, saved.map { it to waterOutages(water, it.address) })
             // Last, so that GitHub never delays the schedules.
             AppUpdate.check(preferences)
             AppUpdate.notifyOnce(context, preferences)
@@ -143,7 +144,8 @@ class BackgroundRefreshReceiver : BroadcastReceiver() {
 
         /** All addresses of one operator share one notification for each day. */
         private fun notifySchedule(context: Context, operator: String, date: LocalDate, news: List<ScheduleNews>, reason: String?, today: LocalDate) {
-            val strings = context.inAppLanguage().strings
+            val localized = context.inAppLanguage()
+            val strings = localized.strings
             val channelId = "schedule_$operator"
             val operatorName = if (operator == "loe") strings.get(R.string.operator_loe) else strings.get(R.string.operator_naftogaz)
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -153,10 +155,7 @@ class BackgroundRefreshReceiver : BroadcastReceiver() {
             manager.cancel(today.minusDays(1).toString(), id)
             // The date keeps today and tomorrow apart, also after tomorrow has come.
             manager.notify(date.toString(), id, Notification.Builder(context, channelId)
-                .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle(title)
-                .setContentText(text)
-                .setStyle(Notification.BigTextStyle().bigText(text))
+                .setCard(localized, OutageKind.POWER, title, text)
                 .setContentIntent(openAppIntent(context))
                 .setAutoCancel(true).build())
         }

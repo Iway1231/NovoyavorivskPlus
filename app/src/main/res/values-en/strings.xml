@@ -147,6 +147,10 @@
     <string name="operator_loe">Lvivoblenergo</string>
     <!-- %1$s is a clock time, such as 16:30 -->
     <string name="reminder_title">Power outage at %1$s</string>
+    <string name="water_notification">Water outage</string>
+    <string name="water_notification_at">Water outage at %1$s</string>
+    <!-- %1$s is a date, such as 30.12 -->
+    <string name="water_notification_on">Water outage on %1$s at %2$s</string>
     <string name="reminder_no_address">According to the schedule</string>
     <string name="exact_reminders_title">On-time reminders</string>
     <string name="exact_reminders_text">Android may currently delay outage reminders. To get them on time, allow “Alarms &amp; reminders” for this app in the phone settings.</string>
