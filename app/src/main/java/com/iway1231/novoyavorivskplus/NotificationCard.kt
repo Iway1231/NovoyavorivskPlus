@@ -3,6 +3,7 @@ package com.iway1231.novoyavorivskplus
 import android.app.Notification
 import android.content.Context
 import android.os.SystemClock
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 
@@ -31,6 +32,11 @@ internal fun Notification.Builder.setCard(
         setTextViewText(R.id.card_text, body)
         if (millisLeft == null) {
             setViewVisibility(R.id.card_countdown, View.GONE)
+            // Two lines leave room for larger text than three do.
+            if (layout == kind.collapsed) {
+                setTextViewTextSize(R.id.card_title, TypedValue.COMPLEX_UNIT_DIP, 14f)
+                setTextViewTextSize(R.id.card_text, TypedValue.COMPLEX_UNIT_DIP, 13f)
+            }
         } else {
             setChronometer(R.id.card_countdown, SystemClock.elapsedRealtime() + millisLeft, context.strings.get(R.string.until_outage, "%s"), true)
         }
