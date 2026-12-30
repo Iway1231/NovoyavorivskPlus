@@ -9,7 +9,8 @@
 ## Що зберігається в телефоні
 
 - адреси, які ви додали, та назви, які ви їм дали;
-- останні отримані графіки, вибрана мова й тема, налаштування віджета та сповіщень.
+- останні отримані графіки, вибрана мова й тема, налаштування віджета та сповіщень;
+- рекорд і незавершена партія мінігри.
 
 Назви адрес застосунок нікуди не надсилає. Якщо у вашому телефоні ввімкнено резервне копіювання Android, ці дані можуть потрапити до вашої резервної копії в Google.
 
@@ -65,7 +66,8 @@ Effective 27 December 2026. It covers the Android app «Новояворівсь
 ## Stored on your phone
 
 - the addresses you add and the names you give them;
-- the last schedules received, the chosen language and theme, widget and notification settings.
+- the last schedules received, the chosen language and theme, widget and notification settings;
+- the best score and the unfinished round of the mini-game.
 
 The names of addresses are never sent anywhere. If Android backup is on, this data may be included in your own Google backup.
 

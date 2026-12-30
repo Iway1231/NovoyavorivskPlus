@@ -220,6 +220,26 @@
     <string name="widget_settings_title">Адреса для віджета</string>
     <string name="widget_preview_name">Приклад: Дім</string>
 
+    <!-- The game -->
+    <string name="game_title">Склади графік</string>
+    <string name="game_score">Бали</string>
+    <string name="game_best">Рекорд</string>
+    <string name="game_days">Дні</string>
+    <string name="game_next">Наступна фігура</string>
+    <string name="game_pause">Пауза</string>
+    <string name="game_paused">Пауза</string>
+    <string name="game_over">Місця більше немає</string>
+    <string name="game_result">Бали: %1$d\nСкладено днів: %2$d</string>
+    <string name="game_rules">Рядок таблиці — це доба. Заповніть його клітинками графіка, і день зникне.\n\nТоркніться поля, щоб повернути фігуру. Ведіть пальцем, щоб зсунути її.</string>
+    <string name="game_start">Почати</string>
+    <string name="game_continue">Продовжити</string>
+    <string name="game_again">Грати ще раз</string>
+    <string name="game_left">Ліворуч</string>
+    <string name="game_right">Праворуч</string>
+    <string name="game_turn">Повернути</string>
+    <string name="game_down">Нижче</string>
+    <string name="game_drop">Кинути вниз</string>
+
     <!-- Monday first -->
     <string-array name="weekdays_short">
         <item>Пн</item>

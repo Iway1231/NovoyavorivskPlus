@@ -220,6 +220,26 @@
     <string name="widget_settings_title">Address for the widget</string>
     <string name="widget_preview_name">Example: Home</string>
 
+    <!-- The game -->
+    <string name="game_title">Fill the Schedule</string>
+    <string name="game_score">Score</string>
+    <string name="game_best">Best</string>
+    <string name="game_days">Days</string>
+    <string name="game_next">Next piece</string>
+    <string name="game_pause">Pause</string>
+    <string name="game_paused">Paused</string>
+    <string name="game_over">No room left</string>
+    <string name="game_result">Score: %1$d\nDays filled: %2$d</string>
+    <string name="game_rules">A row of the table is a day. Fill it with schedule cells and the day is cleared.\n\nTap the field to turn a piece. Drag to move it.</string>
+    <string name="game_start">Start</string>
+    <string name="game_continue">Continue</string>
+    <string name="game_again">Play again</string>
+    <string name="game_left">Left</string>
+    <string name="game_right">Right</string>
+    <string name="game_turn">Turn</string>
+    <string name="game_down">Down</string>
+    <string name="game_drop">Drop</string>
+
     <!-- Monday first -->
     <string-array name="weekdays_short">
         <item>Mon</item>

@@ -243,6 +243,7 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
     var addressDialogOpen by remember { mutableStateOf(false) }
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     var aboutOpen by remember { mutableStateOf(false) }
+    var gameOpen by rememberSaveable { mutableStateOf(false) }
     var loeDialogOpen by remember { mutableStateOf(false) }
     var selectedAddress by remember { mutableStateOf(savedLocations.firstOrNull()?.address ?: preferences.getString("selected_address", "") ?: "") }
     var showDetails by remember { mutableStateOf(false) }
@@ -457,6 +458,11 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
         }
     }
 
+    if (gameOpen) {
+        ScheduleGameScreen(preferences, onBack = { gameOpen = false })
+        return
+    }
+
     detailLocation?.let { location ->
         LocationDetailsScreen(
             location = location,
@@ -472,7 +478,8 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
             cacheUpdatedAt = detailLocation?.let { item ->
                 preferences.getLong("cache_home_time_${homeCacheId(item.groupId, item.address)}", 0L).takeIf { it > 0L }
             },
-            onBack = { detailLocation = null; showDetails = false }
+            onBack = { detailLocation = null; showDetails = false },
+            onOpenGame = { gameOpen = true }
         )
         return
     }
@@ -987,7 +994,7 @@ private fun LanguageDialog(selected: AppLanguage?, onDismiss: () -> Unit, onSele
 }
 
 @Composable
-private fun BackArrowButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+internal fun BackArrowButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     val backLabel = stringResource(R.string.back)
     Box(modifier = modifier.size(48.dp).semantics { contentDescription = backLabel }.clickable(onClick = onClick), contentAlignment = Alignment.Center) {
         AppIcon(R.drawable.ic_back, MaterialTheme.colorScheme.onSurface, 24.dp)
@@ -996,7 +1003,7 @@ private fun BackArrowButton(onClick: () -> Unit, modifier: Modifier = Modifier) 
 
 /** One of the app's own single-colour icons (res/drawable/ic_*.xml), painted in [tint]. */
 @Composable
-private fun AppIcon(icon: Int, tint: Color, size: Dp, description: String? = null, modifier: Modifier = Modifier) {
+internal fun AppIcon(icon: Int, tint: Color, size: Dp, description: String? = null, modifier: Modifier = Modifier) {
     Icon(painterResource(icon), contentDescription = description, tint = tint, modifier = modifier.size(size))
 }
 
@@ -1184,7 +1191,8 @@ private fun LocationDetailsScreen(
     onRetry: () -> Unit,
     darkTheme: Boolean,
         cacheUpdatedAt: Long?,
-    onBack: () -> Unit
+    onBack: () -> Unit,
+    onOpenGame: () -> Unit
 ) {
     val strings = LocalContext.current.strings
     BackHandler(onBack = onBack)
@@ -1216,7 +1224,7 @@ private fun LocationDetailsScreen(
             } else source
             val tomorrow = if (section === source) null
                 else tomorrowElectricity(strings, source, tomorrowStatus, section, location.address, location.groupId, now)
-            ServiceCard(section, darkTheme, now.toLocalDate(), tomorrow)
+            ServiceCard(section, darkTheme, now.toLocalDate(), tomorrow, onOpenGame)
         }
         if (serverRestarting) ServerRestartingText()
         error?.let { LoadErrorCard(it, showingSaved = home != null, onRetry) }
@@ -1399,7 +1407,7 @@ internal fun normalizeAddress(value: String): String = value
     .trim()
 
 @Composable
-internal fun ServiceCard(section: JsonObject, darkTheme: Boolean, today: LocalDate = LocalDate.now(KYIV_ZONE), tomorrow: JsonObject? = null) {
+internal fun ServiceCard(section: JsonObject, darkTheme: Boolean, today: LocalDate = LocalDate.now(KYIV_ZONE), tomorrow: JsonObject? = null, onOpenGame: () -> Unit = {}) {
     val id = section.get("id")?.asString.orEmpty()
     val label = when (id) {
         "electricity" -> stringResource(R.string.service_electricity)
@@ -1443,7 +1451,7 @@ internal fun ServiceCard(section: JsonObject, darkTheme: Boolean, today: LocalDa
     Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface), shape = RoundedCornerShape(20.dp), elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)) {
         Column(Modifier.fillMaxWidth().padding(18.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(48.dp).background(iconBackground, CircleShape), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(48.dp).background(iconBackground, CircleShape).then(if (id == "electricity") Modifier.opensGame(onOpenGame) else Modifier), contentAlignment = Alignment.Center) {
                     AppIcon(if (id == "water") R.drawable.ic_drop else R.drawable.ic_bolt, accent, 26.dp)
                 }
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
