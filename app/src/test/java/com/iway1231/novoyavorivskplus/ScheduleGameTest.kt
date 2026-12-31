@@ -1,5 +1,6 @@
 package com.iway1231.novoyavorivskplus
 
+import java.time.LocalDate
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -83,9 +84,26 @@ class ScheduleGameTest {
         assertNull(ScheduleGame.restore(saved.drop(1)))
     }
 
+    @Test fun recordsKeepTheTenBestRounds() {
+        val day = LocalDate.of(2026, 12, 31)
+        var records = GameRecords()
+        assertNull(records.placeOf(0))
+        for (score in listOf(50, 10, 90, 50, 20, 30, 40, 60, 70, 80)) records = records.with(GameRecord(score, score / 10, 1, day))
+        assertEquals(listOf(90, 80, 70, 60, 50, 50, 40, 30, 20, 10), records.list.map { it.score })
+        assertNull(records.placeOf(10))
+        assertEquals(records, records.with(GameRecord(5, 0, 1, day)))
+        assertEquals(6, records.placeOf(50))
+        records = records.with(GameRecord(100, 12, 3, day.plusDays(1)))
+        assertEquals(listOf(100, 10, 20), listOf(records.best, records.list.size, records.list.last().score))
+        assertEquals(records, GameRecords.restore(records.save()))
+        assertEquals(records.list.drop(1), GameRecords.restore("x" + records.save()).list)
+        assertEquals(GameRecords(), GameRecords.restore(null))
+    }
+
     @Test fun gameGetsFasterButStaysPlayable() {
         val game = ScheduleGame.start(random)
-        assertTrue(game.copy(days = 8).stepMillis < game.stepMillis)
+        assertEquals(listOf(1, 1, 2, 3), listOf(0, 4, 5, 10).map { game.copy(days = it).level })
+        assertTrue(game.copy(days = 5).stepMillis < game.stepMillis)
         assertEquals(100L, game.copy(days = 1000).stepMillis)
     }
 }

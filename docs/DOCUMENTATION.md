@@ -72,6 +72,7 @@ app/src/main/java/com/iway1231/novoyavorivskplus/
 ├── ElectricityWidgetSettingsActivity.kt  # віджет: вибір адреси
 ├── AppLanguage.kt              # мова застосунку, доступ до текстів
 ├── ScheduleGame.kt             # мінігра: правила, рахунок, збереження
+├── GameRecords.kt              # мінігра: таблиця рекордів на телефоні
 ├── ScheduleGameScreen.kt       # мінігра: екран і керування
 ├── LoadError.kt                # пояснення помилок завантаження
 ├── KyivTime.kt                 # київський час
