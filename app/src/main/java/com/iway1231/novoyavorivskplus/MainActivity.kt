@@ -495,7 +495,8 @@ internal fun HomeScreen(darkTheme: Boolean, onToggleTheme: () -> Unit, api: com.
                 onContact = { runCatching { context.startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:wanna007pro@gmail.com"))) } },
                 onToggleTheme = onToggleTheme,
                 onTestNotification = { OutageNotificationReceiver.showTest(context) },
-                onRefresh = { scope.launch { refreshAllGroups(forceRefresh = true) } }
+                onRefresh = { scope.launch { refreshAllGroups(forceRefresh = true) } },
+                onOpenGame = { gameOpen = true }
             )
             return
         }
@@ -865,7 +866,8 @@ private fun MenuScreen(
     onContact: () -> Unit,
     onToggleTheme: () -> Unit,
     onTestNotification: () -> Unit,
-    onRefresh: () -> Unit
+    onRefresh: () -> Unit,
+    onOpenGame: () -> Unit
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
@@ -927,6 +929,9 @@ private fun MenuScreen(
             }
             MenuActionCard(MenuIconType.TEST, stringResource(R.string.menu_test_notification), MaterialTheme.colorScheme.onSurfaceVariant, onTestNotification)
             MenuActionCard(MenuIconType.REFRESH, stringResource(R.string.menu_refresh), MaterialTheme.colorScheme.onSurfaceVariant, onRefresh)
+            if (GAME_IN_MENU) {
+                MenuActionCard(MenuIconType.GAME, stringResource(R.string.game_title), MaterialTheme.colorScheme.onSurfaceVariant, onOpenGame)
+            }
             Spacer(Modifier.height(4.dp))
             Text(stringResource(R.string.developer), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
@@ -1007,7 +1012,7 @@ internal fun AppIcon(icon: Int, tint: Color, size: Dp, description: String? = nu
     Icon(painterResource(icon), contentDescription = description, tint = tint, modifier = modifier.size(size))
 }
 
-private enum class MenuIconType { SUPPORT, ABOUT, CONTACT, THEME, LANGUAGE, REMINDERS, BACKGROUND_WORK, TEST, REFRESH }
+private enum class MenuIconType { SUPPORT, ABOUT, CONTACT, THEME, LANGUAGE, REMINDERS, BACKGROUND_WORK, TEST, REFRESH, GAME }
 
 @Composable
 private fun MenuActionCard(
@@ -1065,6 +1070,7 @@ private fun MenuIcon(type: MenuIconType, color: Color, darkTheme: Boolean) {
         MenuIconType.BACKGROUND_WORK -> R.drawable.ic_bolt
         MenuIconType.TEST -> R.drawable.ic_bell
         MenuIconType.REFRESH -> R.drawable.ic_refresh
+        MenuIconType.GAME -> R.drawable.ic_game
     }
     val pulses = type == MenuIconType.SUPPORT || type == MenuIconType.ABOUT || type == MenuIconType.TEST
     AppIcon(drawable, color, 28.dp, modifier = Modifier.graphicsLayer {

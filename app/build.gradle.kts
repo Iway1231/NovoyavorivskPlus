@@ -15,13 +15,13 @@ android {
         applicationId = "com.iway1231.novoyavorivskplus"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "1.0.8"
+        versionCode = 10
+        versionName = "1.0.9"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // The same app with the same key; only the way to learn about new versions differs.
+    // The same app with the same key; see AppUpdate.kt and GameEntry.kt for what differs.
     flavorDimensions += "store"
     productFlavors {
         create("github") {
