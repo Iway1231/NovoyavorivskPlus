@@ -220,6 +220,26 @@
     <string name="widget_settings_title">Adres dla widżetu</string>
     <string name="widget_preview_name">Przykład: Dom</string>
 
+    <!-- The game -->
+    <string name="game_title">Ułóż harmonogram</string>
+    <string name="game_score">Punkty</string>
+    <string name="game_best">Rekord</string>
+    <string name="game_days">Dni</string>
+    <string name="game_next">Następny element</string>
+    <string name="game_pause">Pauza</string>
+    <string name="game_paused">Pauza</string>
+    <string name="game_over">Brak miejsca</string>
+    <string name="game_result">Punkty: %1$d\nUłożone dni: %2$d</string>
+    <string name="game_rules">Wiersz tabeli to doba. Wypełnij go komórkami harmonogramu, a dzień zniknie.\n\nDotknij pola, aby obrócić element. Przeciągnij palcem, aby go przesunąć.</string>
+    <string name="game_start">Start</string>
+    <string name="game_continue">Kontynuuj</string>
+    <string name="game_again">Zagraj ponownie</string>
+    <string name="game_left">W lewo</string>
+    <string name="game_right">W prawo</string>
+    <string name="game_turn">Obróć</string>
+    <string name="game_down">W dół</string>
+    <string name="game_drop">Upuść</string>
+
     <!-- Monday first -->
     <string-array name="weekdays_short">
         <item>Pn</item>
