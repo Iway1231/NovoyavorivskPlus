@@ -37,7 +37,7 @@ internal data class GamePiece(val shape: GameShape, val turns: Int = 0, val x: I
 /** Two hours in a column, so a full row is a day. */
 internal const val GAME_COLUMNS = 12
 internal const val GAME_ROWS = 18
-private const val ROWS_PER_LEVEL = 8
+internal const val GAME_DAYS_PER_LEVEL = 5
 
 /** The whole game without Android: every move returns a new state. */
 internal data class ScheduleGame(
@@ -51,8 +51,9 @@ internal data class ScheduleGame(
     val placed: Int = 0,
     val over: Boolean = false
 ) {
-    val level: Int get() = days / ROWS_PER_LEVEL + 1
-    val stepMillis: Long get() = (800 * 0.85.pow(level - 1)).toLong().coerceAtLeast(100)
+    /** Each level is faster and gives more points for a day. */
+    val level: Int get() = days / GAME_DAYS_PER_LEVEL + 1
+    val stepMillis: Long get() = (800 * 0.82.pow(level - 1)).toLong().coerceAtLeast(100)
 
     /** Where the piece lands if it is dropped now. */
     val landing: GamePiece get() {

@@ -29,9 +29,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -69,9 +71,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
 
-internal const val PREF_GAME_BEST = "game_best"
+internal const val PREF_GAME_RECORDS = "game_records"
 internal const val PREF_GAME_SAVED = "game_saved"
 
 private val LightColor = Color(0xFFFFB42B)
@@ -104,17 +108,30 @@ internal fun Modifier.opensGame(onOpen: () -> Unit): Modifier = composed {
 @Composable
 internal fun ScheduleGameScreen(preferences: SharedPreferences, onBack: () -> Unit) {
     var game by remember { mutableStateOf(ScheduleGame.restore(preferences.getString(PREF_GAME_SAVED, null)) ?: ScheduleGame.start()) }
-    var best by remember { mutableStateOf(preferences.getInt(PREF_GAME_BEST, 0)) }
+    var records by remember { mutableStateOf(GameRecords.restore(preferences.getString(PREF_GAME_RECORDS, null))) }
+    var recordsOpen by remember { mutableStateOf(false) }
+    // The place of the round that has just ended, for the panel and the table.
+    var place by remember { mutableStateOf<Int?>(null) }
+    var newLevel by remember { mutableStateOf<Int?>(null) }
     var playing by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
+
+    fun finish() {
+        place = records.placeOf(game.score)
+        records = records.with(GameRecord(game.score, game.days, game.level, LocalDate.now(KYIV_ZONE)))
+        preferences.edit().putString(PREF_GAME_RECORDS, records.save()).remove(PREF_GAME_SAVED).apply()
+    }
 
     fun play(action: ScheduleGame.() -> ScheduleGame) {
         if (!playing) return
         val before = game
         game = before.action()
         if (game.days > before.days) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-        if (game.score > best) best = game.score
-        if (game.over) playing = false
+        if (game.level > before.level) newLevel = game.level
+        if (game.over) {
+            playing = false
+            finish()
+        }
     }
 
     BackHandler(onBack = onBack)
@@ -122,9 +139,7 @@ internal fun ScheduleGameScreen(preferences: SharedPreferences, onBack: () -> Un
     LifecycleResumeEffect(preferences) {
         onPauseOrDispose {
             playing = false
-            preferences.edit().putInt(PREF_GAME_BEST, best).apply {
-                if (game.over) remove(PREF_GAME_SAVED) else putString(PREF_GAME_SAVED, game.save())
-            }.apply()
+            if (!game.over) preferences.edit().putString(PREF_GAME_SAVED, game.save()).apply()
         }
     }
     LaunchedEffect(playing) {
@@ -134,13 +149,34 @@ internal fun ScheduleGameScreen(preferences: SharedPreferences, onBack: () -> Un
         }
     }
 
+    LaunchedEffect(newLevel) {
+        if (newLevel != null) {
+            delay(1_500)
+            newLevel = null
+        }
+    }
+
+    if (recordsOpen) RecordsDialog(records, place) { recordsOpen = false }
+    val best = maxOf(records.best, game.score)
     val board: @Composable (Modifier) -> Unit = { modifier ->
         Box(modifier, contentAlignment = Alignment.Center) {
             GameBoard(game, playing, ::play)
-            if (!playing) GamePanel(game) {
-                if (game.over) game = ScheduleGame.start()
-                playing = true
-            }
+            newLevel?.let { LevelNotice(it, Modifier.align(Alignment.TopCenter)) }
+            if (!playing) GamePanel(
+                game, place,
+                onPlay = {
+                    if (game.over) game = ScheduleGame.start()
+                    place = null
+                    playing = true
+                },
+                onRestart = {
+                    finish()
+                    game = ScheduleGame.start()
+                    place = null
+                    playing = true
+                },
+                onRecords = { recordsOpen = true }
+            )
         }
     }
     Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().displayCutoutPadding()) {
@@ -175,7 +211,7 @@ private fun GameNumbers(game: ScheduleGame, best: Int) {
         Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface, RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        listOf(R.string.game_score to game.score, R.string.game_best to best, R.string.game_days to game.days).forEach { (label, value) ->
+        listOf(R.string.game_score to game.score, R.string.game_best to best, R.string.game_days to game.days, R.string.game_level to game.level).forEach { (label, value) ->
             Column(Modifier.weight(1f)) {
                 Text(stringResource(label), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 Text(value.toString(), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface, fontWeight = FontWeight.Bold)
@@ -286,24 +322,25 @@ private fun DrawScope.drawCell(kind: GameCell, place: Offset, cell: Float) {
 }
 
 @Composable
-private fun GamePanel(game: ScheduleGame, onPlay: () -> Unit) {
+private fun GamePanel(game: ScheduleGame, place: Int?, onPlay: () -> Unit, onRestart: () -> Unit, onRecords: () -> Unit) {
     val title: Int
     val text: String
     val action: Int
     when {
         game.over -> {
-            title = R.string.game_over
-            text = stringResource(R.string.game_result, game.score, game.days)
+            title = if (place == 0) R.string.game_new_best else R.string.game_over
+            text = stringResource(R.string.game_result, game.score, game.days, game.level) +
+                (place?.let { "\n" + stringResource(R.string.game_place, it + 1) } ?: "")
             action = R.string.game_again
         }
         game.placed == 0 -> {
             title = R.string.game_title
-            text = stringResource(R.string.game_rules)
+            text = stringResource(R.string.game_rules, GAME_DAYS_PER_LEVEL)
             action = R.string.game_start
         }
         else -> {
             title = R.string.game_paused
-            text = stringResource(R.string.game_rules)
+            text = stringResource(R.string.game_rules, GAME_DAYS_PER_LEVEL)
             action = R.string.game_continue
         }
     }
@@ -317,6 +354,56 @@ private fun GamePanel(game: ScheduleGame, onPlay: () -> Unit) {
         Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
         Spacer(Modifier.height(16.dp))
         Button(onClick = onPlay) { Text(stringResource(action)) }
+        if (!game.over && game.placed > 0) TextButton(onClick = onRestart) { Text(stringResource(R.string.game_restart)) }
+        TextButton(onClick = onRecords) { Text(stringResource(R.string.game_records)) }
+    }
+}
+
+/** Shown over the field for a moment; it does not stop the game or take the touches. */
+@Composable
+private fun LevelNotice(level: Int, modifier: Modifier) {
+    Text(
+        stringResource(R.string.game_level_up, level),
+        modifier.padding(top = 64.dp).background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50)).padding(horizontal = 20.dp, vertical = 8.dp),
+        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimary
+    )
+}
+
+@Composable
+private fun RecordsDialog(records: GameRecords, last: Int?, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.game_records)) },
+        text = {
+            if (records.list.isEmpty()) Text(stringResource(R.string.game_no_records))
+            else Column(Modifier.verticalScroll(rememberScrollState())) {
+                RecordRow(
+                    listOf("№", stringResource(R.string.game_score), stringResource(R.string.game_days), stringResource(R.string.game_level), stringResource(R.string.game_date)),
+                    MaterialTheme.colorScheme.onSurfaceVariant, FontWeight.Normal
+                )
+                records.list.forEachIndexed { index, record ->
+                    val isLast = index == last
+                    RecordRow(
+                        listOf("${index + 1}", "${record.score}", "${record.days}", "${record.level}", record.date.format(RECORD_DATE)),
+                        if (isLast) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        if (isLast) FontWeight.Bold else FontWeight.Normal
+                    )
+                }
+            }
+        },
+        confirmButton = { Button(onClick = onDismiss) { Text(stringResource(R.string.close)) } }
+    )
+}
+
+private val RECORD_DATE = DateTimeFormatter.ofPattern("dd.MM.yy")
+private val RECORD_COLUMNS = listOf(0.6f, 1.2f, 1f, 1.2f, 1.6f)
+
+@Composable
+private fun RecordRow(values: List<String>, color: Color, weight: FontWeight) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
+        values.forEachIndexed { index, value ->
+            Text(value, Modifier.weight(RECORD_COLUMNS[index]), color = color, fontWeight = weight, maxLines = 1, style = MaterialTheme.typography.bodyMedium)
+        }
     }
 }
 
